@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+:root {
+  --pf-purple: #635bff;
+  --pf-purple-soft: #efeeff;
+}
+
+body {
+  margin: 0;
+  background: #f6f7fb;
+  color: #1e2235;
+  font-family: var(--font-inter), "Segoe UI", system-ui, -apple-system, sans-serif;
+}
+
+.pf-nav:hover {
+  background: var(--pf-purple-soft);
+  color: var(--pf-purple) !important;
+}
+
+input:focus,
+select:focus,
+textarea:focus {
+  border-color: var(--pf-purple) !important;
+  box-shadow: 0 0 0 3px var(--pf-purple-soft);
+}

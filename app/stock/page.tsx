@@ -9,12 +9,14 @@ import { useMemo, useState } from "react";
 import { Icon } from "@/components/brand";
 import { Badge, Card, CountUp, Empty, PageHead, Segmented, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
 import { Season, Tier, daysUntil, money } from "@/lib/data";
 
 type Sort = "Size" | "Lowest stock" | "Best margin";
 
 export default function StockPage() {
   const { db, adjustStock } = useStore();
+  const { can } = useAuth();
   const toast = useToast();
   const [search, setSearch] = useState("");
   const [tier, setTier] = useState<"All" | Tier>("All");
@@ -66,7 +68,7 @@ export default function StockPage() {
           <div className="value"><CountUp value={units} /></div>
           <div className="small muted">{db.stock.length} product lines</div>
         </Card>
-        <Card className="kpi">
+        {can.profit && <><Card className="kpi">
           <span className="label">Stock value at cost</span>
           <div className="value"><CountUp value={costValue} format={(n) => money(n)} /></div>
           <div className="small muted">Ex VAT</div>
@@ -75,11 +77,11 @@ export default function StockPage() {
           <span className="label">Potential profit on shelf</span>
           <div className="value" style={{ color: "var(--teal-ink)" }}><CountUp value={retailValue - costValue} format={(n) => money(n)} /></div>
           <div className="small muted">If sold at list price</div>
-        </Card>
+        </Card></>}
         <Card className="kpi">
           <span className="label">Lines to reorder</span>
           <div className="value" style={{ color: low.length ? "var(--amber-ink)" : undefined }}><CountUp value={low.length} /></div>
-          <div className="small muted">About {money(orderCost)} to restock</div>
+          <div className="small muted">{can.profit ? `About ${money(orderCost)} to restock` : "At or below their minimum"}</div>
         </Card>
       </div>
 
@@ -121,7 +123,7 @@ export default function StockPage() {
                     <th>Tier</th>
                     <th style={{ minWidth: 180 }}>In stock</th>
                     <th className="r">Sell (ex VAT)</th>
-                    <th className="r">Margin</th>
+                    {can.profit && <th className="r">Margin</th>}
                   </tr>
                 </thead>
                 <tbody>
@@ -163,11 +165,11 @@ export default function StockPage() {
                         </td>
                         <td className="r num">
                           <b>{money(s.price)}</b>
-                          <div className="small muted">cost {money(s.cost)}</div>
+                          {can.profit && <div className="small muted">cost {money(s.cost)}</div>}
                         </td>
-                        <td className="r num" style={{ fontWeight: 700, color: margin < 30 ? "var(--amber-ink)" : "var(--teal-ink)" }}>
+                        {can.profit && <td className="r num" style={{ fontWeight: 700, color: margin < 30 ? "var(--amber-ink)" : "var(--teal-ink)" }}>
                           {Math.round(margin)}%
-                        </td>
+                        </td>}
                       </tr>
                     );
                   })}
@@ -192,10 +194,10 @@ export default function StockPage() {
                 <span style={{ flex: 1 }}>
                   <b>{o.s.size}</b> <span className="muted">{o.s.brand}</span>
                 </span>
-                <span className="num muted">{money(o.n * o.s.cost)}</span>
+                {can.profit && <span className="num muted">{money(o.n * o.s.cost)}</span>}
               </div>
             ))}
-            {order.length > 0 && (
+            {order.length > 0 && can.profit && (
               <>
                 <div className="divider" />
                 <div className="row" style={{ justifyContent: "space-between" }}>

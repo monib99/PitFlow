@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/brand";
 import { Badge, Card, CountUp, Empty, Modal, PageHead, Plate, Segmented, Stepper, Toggle, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
 import { useQuery } from "@/lib/query";
 import { LOW_MARGIN, PayMethod, QuoteLine, SERVICES, STAFF, Sale, daysFromToday, daysUntil, fmtDate, fmtTime, lineTotals, money, nowMinutes, uid } from "@/lib/data";
 
@@ -17,6 +18,7 @@ type Range = "Today" | "7 days" | "All";
 
 export default function SalesPage() {
   const { db } = useStore();
+  const { can } = useAuth();
   const query = useQuery();
   const [range, setRange] = useState<Range>("Today");
   const [adding, setAdding] = useState(false);
@@ -60,7 +62,7 @@ export default function SalesPage() {
           <div className="value"><CountUp value={sum.total} format={(n) => money(n)} /></div>
           <div className="small muted">{list.length} invoices</div>
         </Card>
-        <Card className="kpi">
+        {can.profit && <><Card className="kpi">
           <span className="label">Gross profit</span>
           <div className="value" style={{ color: "var(--teal-ink)" }}><CountUp value={sum.profit} format={(n) => money(n)} /></div>
           <div className="small muted">Sale price minus tyre cost, ex VAT</div>
@@ -74,7 +76,7 @@ export default function SalesPage() {
           <span className="label">Low-margin sales</span>
           <div className="value" style={{ color: sum.low ? "var(--red-ink)" : undefined }}><CountUp value={sum.low} /></div>
           <div className="small muted">Under {LOW_MARGIN}% margin</div>
-        </Card>
+        </Card></>}
       </div>
 
       <Card className="rise" style={{ padding: 0 }}>
@@ -89,7 +91,7 @@ export default function SalesPage() {
                   <th>Customer</th>
                   <th>Items</th>
                   <th className="r">Total</th>
-                  <th className="r">Profit</th>
+                  {can.profit && <th className="r">Profit</th>}
                   <th>Paid</th>
                 </tr>
               </thead>
@@ -115,12 +117,12 @@ export default function SalesPage() {
                         <div className="muted">by {s.staff}</div>
                       </td>
                       <td className="r num"><b>{money(t.total, 2)}</b></td>
-                      <td className="r num">
+                      {can.profit && <td className="r num">
                         <b style={{ color: low ? "var(--red-ink)" : "var(--teal-ink)" }}>{money(t.margin, 2)}</b>
                         <div className="small">
                           {low ? <Badge tone="red">{Math.round(t.marginPct)}% low</Badge> : <span className="muted">{Math.round(t.marginPct)}%</span>}
                         </div>
-                      </td>
+                      </td>}
                       <td><Badge tone={s.pay === "Account" ? "purple" : "grey"}>{s.pay}</Badge></td>
                     </tr>
                   );
@@ -148,6 +150,7 @@ export default function SalesPage() {
 
 function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
   const { db, addSale } = useStore();
+  const { can, profile } = useAuth();
   const toast = useToast();
   const inStock = db.stock.filter((s) => s.qty > 0).sort((a, b) => a.size.localeCompare(b.size));
   const [customerId, setCustomerId] = useState("");
@@ -158,7 +161,9 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
   const [price, setPrice] = useState(String(tyre?.price ?? ""));
   const [svc, setSvc] = useState<Record<string, boolean>>({ fit: true, disposal: true });
   const [pay, setPay] = useState<PayMethod>("Card");
-  const [staff, setStaff] = useState(STAFF[0]);
+  const me = profile.full_name || profile.email || STAFF[0];
+  const staffList = Array.from(new Set([me, ...STAFF.slice(1)]));
+  const [staff, setStaff] = useState(me);
 
   const unit = Number(price) || 0;
   const lines: QuoteLine[] = [];
@@ -235,7 +240,7 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
             <input id="sp" className="input" inputMode="decimal" value={price} onChange={(e) => setPrice(e.target.value.replace(/[^\d.]/g, ""))} />
           </div>
         </div>
-        {tyre && unit > 0 && (
+        {can.profit && tyre && unit > 0 && (
           <div
             className="small"
             style={{ marginTop: 10, padding: 10, borderRadius: 10, fontWeight: 600, background: tyreMargin < LOW_MARGIN ? "var(--red-soft)" : "var(--teal-soft)", color: tyreMargin < LOW_MARGIN ? "var(--red-ink)" : "var(--teal-ink)" }}
@@ -261,13 +266,13 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
           <div className="row wrap" style={{ gap: 10 }}>
             <Segmented value={pay} options={["Card", "Cash", "Account"]} onChange={setPay} />
             <select className="input" style={{ width: "auto" }} value={staff} onChange={(e) => setStaff(e.target.value)} aria-label="Sold by">
-              {STAFF.map((s) => (
+              {staffList.map((s) => (
                 <option key={s}>{s}</option>
               ))}
             </select>
           </div>
           <div style={{ textAlign: "right" }}>
-            <div className="small muted">Total inc VAT · profit {money(t.margin, 2)}</div>
+            <div className="small muted">Total inc VAT{can.profit ? ` · profit ${money(t.margin, 2)}` : ""}</div>
             <div className="total-big" style={{ fontSize: 34 }}>
               <CountUp value={t.total} format={(n) => money(n, 2)} duration={400} />
             </div>
@@ -286,6 +291,7 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
 
 function Invoice({ sale, onClose }: { sale: Sale; onClose: () => void }) {
   const { db } = useStore();
+  const { can } = useAuth();
   const t = lineTotals(sale.lines);
   const c = sale.customerId ? db.customers.find((x) => x.id === sale.customerId) : undefined;
   return (
@@ -322,7 +328,7 @@ function Invoice({ sale, onClose }: { sale: Sale; onClose: () => void }) {
         </div>
       </div>
       <div className="row wrap" style={{ justifyContent: "space-between", marginTop: 14 }}>
-        <span className="small">
+        <span className="small" style={{ visibility: can.profit ? "visible" : "hidden" }}>
           <span className="muted">Only you see this: </span>
           <b style={{ color: t.marginPct < LOW_MARGIN ? "var(--red-ink)" : "var(--teal-ink)" }}>
             profit {money(t.margin, 2)} ({Math.round(t.marginPct)}%)

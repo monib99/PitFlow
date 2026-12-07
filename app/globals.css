@@ -1543,3 +1543,47 @@ textarea.input {
 .toggle.on i {
   transform: translateX(16px);
 }
+
+/* Sign-in */
+.auth {
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  background: var(--bg);
+}
+.auth-brand {
+  position: relative;
+  overflow: hidden;
+  color: #fff;
+  padding: clamp(28px, 5vw, 56px);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 40px;
+  background: radial-gradient(600px 400px at 0% 0%, rgba(122, 108, 255, 0.55), transparent 70%),
+    radial-gradient(500px 360px at 100% 100%, rgba(18, 184, 166, 0.35), transparent 70%), var(--side);
+}
+.auth-brand .tyre-art {
+  position: absolute;
+  right: -160px;
+  bottom: -160px;
+  opacity: 0.08;
+  animation: pf-spin 60s linear infinite;
+}
+.auth-form {
+  display: grid;
+  place-items: center;
+  padding: 32px 20px;
+}
+@media (max-width: 860px) {
+  .auth {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .auth-brand {
+    min-height: auto;
+    gap: 22px;
+  }
+  .auth-brand > div:last-child {
+    display: none;
+  }
+}

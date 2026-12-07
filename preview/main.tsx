@@ -10,6 +10,7 @@ import Stock from "@/app/stock/page";
 import Bookings from "@/app/bookings/page";
 import Sales from "@/app/sales/page";
 import Purchases from "@/app/purchases/page";
+import Team from "@/app/team/page";
 
 const PAGES: Record<string, () => React.ReactElement> = {
   "/": Dashboard,
@@ -20,6 +21,7 @@ const PAGES: Record<string, () => React.ReactElement> = {
   "/bookings": Bookings,
   "/sales": Sales,
   "/purchases": Purchases,
+  "/team": Team,
 };
 
 function App() {

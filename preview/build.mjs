@@ -26,7 +26,7 @@ await build({
     "next/navigation": resolve(here, "shims/navigation.ts"),
     "@": root,
   },
-  define: { "process.env.NODE_ENV": '"production"' },
+  define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_PF_DEMO": '"1"' },
   logLevel: "warning",
 });
 

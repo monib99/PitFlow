@@ -11,12 +11,20 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/brand";
 import { Badge, Card, CountUp, PageHead, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
+import { Empty } from "@/components/ui";
 import { useQuery } from "@/lib/query";
 import { Purchase, PurchaseLine, SUPPLIERS, daysFromToday, daysUntil, fmtDate, money, uid } from "@/lib/data";
 
 type Draft = { supplier: string; ref: string; date: string; lines: PurchaseLine[]; source: "Scanned" | "Typed" };
 
 export default function PurchasesPage() {
+  const { can } = useAuth();
+  if (!can.purchases) return <Card><Empty icon="alert" title="Purchases are for managers">Ask your super admin if you need access.</Empty></Card>;
+  return <Purchases />;
+}
+
+function Purchases() {
   const { db, addPurchase } = useStore();
   const toast = useToast();
   const query = useQuery();

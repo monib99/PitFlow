@@ -10,6 +10,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "@/components/brand";
 import { AreaChart, Badge, Card, CountUp, Ring, Segmented, Sparkline, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
 import { BAYS, LOW_MARGIN, daysFromToday, daysUntil, demoRevenue, fmtDate, fmtTime, lineTotals, money, quoteTotals } from "@/lib/data";
 
 function greeting() {
@@ -19,6 +20,7 @@ function greeting() {
 
 export default function Dashboard() {
   const { db, toggleTask, setQuoteStatus } = useStore();
+  const { can } = useAuth();
   const toast = useToast();
   const [range, setRange] = useState<"7 days" | "30 days">("30 days");
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -77,7 +79,7 @@ export default function Dashboard() {
           </div>
           <h2>{greeting()}. Here is your shop today.</h2>
           <p style={{ margin: "8px 0 18px", opacity: 0.9, fontSize: 15 }}>
-            So far today: {money(day.total)} taken and {money(day.profit)} gross profit. {left} bookings still to go and {open.length} open quotes worth {money(openValue)}.
+            So far today: {money(day.total)} taken{can.profit ? ` and ${money(day.profit)} gross profit` : ""}. {left} bookings still to go and {open.length} open quotes worth {money(openValue)}.
           </p>
           <div className="row wrap">
             <Link href="/sales?new=1" className="btn" style={{ background: "#fff", color: "#4B44D6", borderColor: "transparent" }}>
@@ -107,7 +109,7 @@ export default function Dashboard() {
             <Sparkline data={revenue.slice(-14).map((d) => d.value)} />
           </div>
         </Card>
-        <Card className="kpi" lift>
+        {can.profit && <Card className="kpi" lift>
           <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
             <div>
               <span className="label">Gross profit today</span>
@@ -120,7 +122,7 @@ export default function Dashboard() {
             </div>
             <Ring value={day.net ? (day.profit / day.net) * 100 : 0} color="var(--teal)" size={70} />
           </div>
-        </Card>
+        </Card>}
         <Card className="kpi" lift>
           <div className="row" style={{ justifyContent: "space-between" }}>
             <span className="label">Open quote value</span>
@@ -240,7 +242,7 @@ export default function Dashboard() {
 
         <div className="grid" style={{ gap: 16 }}>
           {/* Daily owner report */}
-          <Card className="rise">
+          {can.profit && <Card className="rise">
             <div className="card-head">
               <div>
                 <h2>Daily owner report</h2>
@@ -272,7 +274,7 @@ export default function Dashboard() {
                 <Icon name="chevronRight" size={14} />
               </Link>
             ))}
-          </Card>
+          </Card>}
 
           {/* Remote management: live activity */}
           <Card className="rise">

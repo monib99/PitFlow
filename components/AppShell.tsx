@@ -8,6 +8,9 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon, TyreLogo } from "./brand";
 import { ToastProvider, useToast } from "./ui";
 import { StoreProvider, useStore } from "@/lib/store";
+import { AuthGate, ROLE_LABEL, useAuth } from "@/lib/auth";
+import { Login, Pending } from "./Login";
+import { initials } from "@/lib/data";
 import { daysFromToday, daysUntil } from "@/lib/data";
 import { announceQuery } from "@/lib/query";
 
@@ -16,9 +19,11 @@ type NavItem = { label: string; icon: string; href: string; count?: number };
 export default function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <ToastProvider>
-      <StoreProvider fallback={<Splash />}>
-        <Frame>{children}</Frame>
-      </StoreProvider>
+      <AuthGate splash={<Splash />} login={<Login />} pending={(p, out) => <Pending profile={p} onSignOut={out} />}>
+        <StoreProvider fallback={<Splash />}>
+          <Frame>{children}</Frame>
+        </StoreProvider>
+      </AuthGate>
     </ToastProvider>
   );
 }
@@ -57,7 +62,9 @@ function useTheme() {
 
 function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { db } = useStore();
+  const { db, sync } = useStore();
+  const { profile, shopName, can, signOut } = useAuth();
+  const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState(false);
   const [palette, setPalette] = useState(false);
@@ -72,12 +79,13 @@ function Frame({ children }: { children: React.ReactNode }) {
   const nav: NavItem[] = [
     { label: "Dashboard", icon: "dashboard", href: "/" },
     { label: "Sales", icon: "pound", href: "/sales", count: db.sales.filter((x) => x.date === today).length || undefined },
-    { label: "Purchases", icon: "scan", href: "/purchases" },
+    ...(can.purchases ? [{ label: "Purchases", icon: "scan", href: "/purchases" }] : []),
     { label: "Stock", icon: "stock", href: "/stock", count: low || undefined },
     { label: "Quotes", icon: "quote", href: "/quotes", count: openQuotes },
     { label: "Customers", icon: "customers", href: "/customers", count: db.customers.length },
     { label: "Vehicles", icon: "car", href: "/vehicles", count: db.vehicles.length },
     { label: "Bookings", icon: "calendar", href: "/bookings", count: todayBookings || undefined },
+    ...(can.team ? [{ label: "Team", icon: "customers", href: "/team" }] : []),
   ];
 
   const alerts = useMemo(() => {
@@ -102,6 +110,7 @@ function Frame({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setOpen(false);
     setBell(false);
+    setMenu(false);
   }, [pathname]);
 
   return (
@@ -156,6 +165,9 @@ function Frame({ children }: { children: React.ReactNode }) {
           <span className="demo-pill hide-sm">
             <Icon name="alert" size={12} /> Demo data
           </span>
+          {sync !== "saved" && (
+            <span className={`badge ${sync === "error" ? "t-red" : "t-grey"} hide-sm`}>{sync === "error" ? "Not saved, check connection" : "Saving…"}</span>
+          )}
           <button className="btn icon" onClick={() => setTheme(theme === "dark" ? "light" : "dark")} aria-label="Switch light or dark theme">
             <Icon name={theme === "dark" ? "sun" : "moon"} />
           </button>
@@ -181,12 +193,28 @@ function Frame({ children }: { children: React.ReactNode }) {
               </div>
             )}
           </div>
-          <div className="row hide-sm" style={{ gap: 9, marginLeft: 4 }}>
-            <div className="avatar" style={{ background: "linear-gradient(135deg,#12B8A6,#635BFF)", width: 36, height: 36 }}>BO</div>
-            <div style={{ lineHeight: 1.2 }}>
-              <div style={{ fontWeight: 700, fontSize: 13 }}>Business Owner</div>
-              <div className="muted" style={{ fontSize: 12 }}>Demo Tyres Ltd</div>
-            </div>
+          <div style={{ position: "relative" }}>
+            <button className="row" onClick={() => setMenu(!menu)} aria-expanded={menu} style={{ gap: 9, marginLeft: 4, border: 0, background: "transparent", cursor: "pointer", padding: 0, textAlign: "left" }}>
+              <div className="avatar" style={{ background: "linear-gradient(135deg,#12B8A6,#635BFF)", width: 36, height: 36 }}>{initials(profile.full_name || profile.email || "PitFlow") || "PF"}</div>
+              <div className="hide-sm" style={{ lineHeight: 1.2 }}>
+                <div style={{ fontWeight: 700, fontSize: 13 }}>{profile.full_name || profile.email}</div>
+                <div className="muted" style={{ fontSize: 12 }}>{ROLE_LABEL[profile.role]} · {shopName}</div>
+              </div>
+            </button>
+            {menu && (
+              <div className="card" style={{ position: "absolute", right: 0, top: 48, width: 240, padding: 8, zIndex: 40, animation: "pf-pop .25s var(--ease)" }}>
+                <div className="small muted" style={{ padding: "6px 8px" }}>{profile.email ?? "Demo account"}</div>
+                <div className="small" style={{ padding: "0 8px 8px", fontWeight: 650 }}>{ROLE_LABEL[profile.role]}</div>
+                {can.team && (
+                  <Link href="/team" className="list-item" style={{ margin: 0, width: "100%", padding: "9px 8px" }}>
+                    <Icon name="customers" size={15} /> <span className="small">Team and roles</span>
+                  </Link>
+                )}
+                <button className="list-item" style={{ margin: 0, width: "100%", padding: "9px 8px" }} onClick={() => signOut()}>
+                  <Icon name="logout" size={15} /> <span className="small">Sign out</span>
+                </button>
+              </div>
+            )}
           </div>
         </header>
         <main className="content" key={pathname}>

@@ -10,6 +10,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/brand";
 import { Badge, Card, CountUp, Empty, PageHead, Plate, Segmented, Toggle, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
+import { useAuth } from "@/lib/auth";
 import { useQuery } from "@/lib/query";
 import { QUOTE_STATUSES, Quote, QuoteLine, QuoteStatus, SERVICES, StockItem, Tier, daysFromToday, daysUntil, fmtDate, money, quoteTotals, uid } from "@/lib/data";
 
@@ -183,6 +184,7 @@ function Pipeline({ onOpen }: { onOpen: (id: string) => void }) {
 /* ---------- Quote calculator ---------- */
 function Calculator({ init, onDone }: { init: { id?: string; customer?: string; vehicle?: string; qty?: number }; onDone: () => void }) {
   const { db, saveQuote } = useStore();
+  const { can } = useAuth();
   const toast = useToast();
   const existing = init.id ? db.quotes.find((q) => q.id === init.id) : undefined;
 
@@ -393,6 +395,7 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
             {discount > 0 && <Row label={`Discount ${discount}%`} value={`−${money(t.discount, 2)}`} />}
             <Row label="VAT 20%" value={money(t.vat, 2)} />
           </div>
+          {can.profit && <>
           <div className="divider" />
           <div className="row small" style={{ justifyContent: "space-between", marginBottom: 6 }}>
             <span className="muted">Your margin (not shown to customer)</span>
@@ -403,6 +406,7 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
           <div className="meter">
             <i key={Math.round(t.marginPct)} style={{ width: `${Math.max(0, Math.min(100, t.marginPct))}%`, background: t.marginPct < 20 ? "var(--red)" : "linear-gradient(90deg,var(--teal),var(--purple))" }} />
           </div>
+          </>}
           <div className="row wrap" style={{ marginTop: 18 }}>
             <button className="btn" onClick={() => save(existing?.status ?? "Draft")}>
               Save

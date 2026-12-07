@@ -1,120 +1,319 @@
 "use client";
 
 /*
-  PitFlow: Dashboard  (opens at /)
-  All figures below are DEMO DATA, not real business results.
+  PitFlow: Dashboard (opens at /)
+  All figures are DEMO DATA, not real business results.
 */
 
 import Link from "next/link";
-import AppShell from "@/components/AppShell";
-import { C, Icon } from "@/components/brand";
+import { useMemo, useState } from "react";
+import { Icon } from "@/components/brand";
+import { AreaChart, Badge, Card, CountUp, Ring, Segmented, Sparkline, useToast } from "@/components/ui";
+import { useStore } from "@/lib/store";
+import { BAYS, daysFromToday, demoRevenue, fmtDate, fmtTime, money, quoteTotals } from "@/lib/data";
 
-const CARDS = [
-  { label: "Today's Revenue", value: "£2,480", hint: "+12% vs last Saturday", icon: "pound", color: C.purple, bg: C.purpleSoft },
-  { label: "Current Stock", value: "346 tyres", hint: "18 sizes running low", icon: "stock", color: C.teal, bg: C.tealSoft },
-  { label: "Active Leads", value: "23", hint: "7 quotes awaiting reply", icon: "leads", color: "#B7791F", bg: C.amberSoft },
-  { label: "Outstanding Tasks", value: "9", hint: "3 due today", icon: "tasks", color: C.red, bg: C.redSoft },
-];
-
-const TASKS = [
-  { text: "Follow up quote for 4 tyres: James O'Connor", due: "Today", tone: "red" },
-  { text: "Call Khan Plumbing about van MOT", due: "Today", tone: "red" },
-  { text: "Reorder 205/55 R16 (4 left)", due: "Today", tone: "red" },
-  { text: "Send winter tyre offer to inactive customers", due: "Tomorrow", tone: "amber" },
-  { text: "Check supplier price list update", due: "This week", tone: "teal" },
-];
-
-const SALES = [
-  { customer: "Midlands Taxis", item: "2 × 205/55 R16 + fitting", amount: "£186", time: "10:42" },
-  { customer: "Sarah Mitchell", item: "Puncture repair", amount: "£25", time: "10:05" },
-  { customer: "Priya Patel", item: "4 × 225/60 R17 + alignment", amount: "£472", time: "09:30" },
-  { customer: "Walk-in", item: "1 × 195/55 R16", amount: "£79", time: "08:55" },
-];
-
-const tone = (t: string) =>
-  t === "red" ? { color: C.red, bg: C.redSoft } : t === "amber" ? { color: "#B7791F", bg: C.amberSoft } : { color: "#0E8A7D", bg: C.tealSoft };
-
-const panel: React.CSSProperties = { background: C.card, border: `1px solid ${C.border}`, borderRadius: 16, padding: 20, minWidth: 0 };
+function greeting() {
+  const h = new Date().getHours();
+  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
+}
 
 export default function Dashboard() {
+  const { db, toggleTask, setQuoteStatus } = useStore();
+  const toast = useToast();
+  const [range, setRange] = useState<"7 days" | "30 days">("30 days");
+  const [dismissed, setDismissed] = useState<string[]>([]);
+
+  const revenue = useMemo(() => demoRevenue(), []);
+  const series = range === "7 days" ? revenue.slice(-7) : revenue;
+  const thisWeek = revenue.slice(-7).reduce((s, d) => s + d.value, 0);
+  const lastWeek = revenue.slice(-14, -7).reduce((s, d) => s + d.value, 0);
+  const weekTrend = ((thisWeek - lastWeek) / lastWeek) * 100;
+
+  const today = daysFromToday(0);
+  const todays = db.bookings.filter((b) => b.date === today).sort((a, b) => a.start - b.start);
+  const left = todays.filter((b) => b.status !== "Done").length;
+
+  const decided = db.quotes.filter((q) => q.status === "Won" || q.status === "Lost");
+  const winRate = decided.length ? (db.quotes.filter((q) => q.status === "Won").length / decided.length) * 100 : 0;
+  const open = db.quotes.filter((q) => ["Draft", "Sent", "Follow-up"].includes(q.status));
+  const openValue = open.reduce((s, q) => s + quoteTotals(q).total, 0);
+  const tyres = db.stock.reduce((s, x) => s + x.qty, 0);
+  const low = db.stock.filter((s) => s.qty <= s.reorderAt).sort((a, b) => a.qty / a.reorderAt - b.qty / b.reorderAt);
+
+  const cust = (id: string) => db.customers.find((c) => c.id === id);
+  const veh = (id: string) => db.vehicles.find((v) => v.id === id);
+
+  const followUps = db.quotes.filter((q) => (q.status === "Follow-up" || q.status === "Sent") && !dismissed.includes(q.id)).slice(0, 3);
+  const nowMins = new Date().getHours() * 60 + new Date().getMinutes();
+
   return (
-    <AppShell title="Dashboard" breadcrumb="Workspace / Dashboard">
-      {/* Welcome banner */}
-      <div
-        style={{
-          background: `linear-gradient(120deg, ${C.purple} 0%, #7B61FF 55%, ${C.teal} 130%)`,
-          color: "#fff",
-          borderRadius: 20,
-          padding: "24px 26px",
-          marginBottom: 18,
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          gap: 16,
-          flexWrap: "wrap",
-        }}
-      >
-        <div>
-          <div style={{ fontSize: 22, fontWeight: 800 }}>Good morning 👋</div>
-          <div style={{ opacity: 0.9, marginTop: 4, fontSize: 15 }}>You have 3 tasks due today and 7 quotes waiting for a reply.</div>
-        </div>
-        <Link href="/customers" style={{ background: "#fff", color: C.purple, fontWeight: 700, padding: "10px 16px", borderRadius: 12, textDecoration: "none", fontSize: 14 }}>
-          View customers
-        </Link>
-      </div>
-
-      <div style={{ background: C.amberSoft, border: `1px solid ${C.amber}`, color: "#8A5A00", borderRadius: 12, padding: "10px 14px", fontSize: 13, marginBottom: 18 }}>
-        <strong>Demo data only.</strong> These figures are examples, not real results.
-      </div>
-
-      {/* Overview cards */}
-      <div style={{ display: "flex", gap: 14, flexWrap: "wrap", marginBottom: 18 }}>
-        {CARDS.map((c) => (
-          <div key={c.label} style={{ ...panel, padding: 18, flex: "1 1 200px" }}>
-            <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-              <span style={{ color: C.muted, fontSize: 13, fontWeight: 600 }}>{c.label}</span>
-              <span style={{ width: 34, height: 34, borderRadius: 10, background: c.bg, color: c.color, display: "flex", alignItems: "center", justifyContent: "center" }}>
-                <Icon name={c.icon} />
-              </span>
-            </div>
-            <div style={{ fontSize: 26, fontWeight: 800, marginTop: 6 }}>{c.value}</div>
-            <div style={{ display: "inline-block", marginTop: 6, fontSize: 12, fontWeight: 600, color: c.color, background: c.bg, padding: "3px 8px", borderRadius: 99 }}>{c.hint}</div>
+    <div className="grid" style={{ gap: 18 }}>
+      {/* Hero */}
+      <section className="hero rise">
+        <svg className="tyre-art" width="300" height="300" viewBox="0 0 24 24" fill="none" stroke="#fff" strokeWidth="1.2">
+          <circle cx="12" cy="12" r="10" />
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v4M12 18v4M2 12h4M18 12h4M4.9 4.9l2.8 2.8M16.3 16.3l2.8 2.8M4.9 19.1l2.8-2.8M16.3 7.7l2.8-2.8" />
+        </svg>
+        <div style={{ position: "relative", maxWidth: 640 }}>
+          <div className="row small" style={{ opacity: 0.85, marginBottom: 8 }}>
+            <span className="live" /> {fmtDate(today, { weekday: "long", day: "numeric", month: "long" })}
           </div>
-        ))}
+          <h2>{greeting()}. Here is your shop today.</h2>
+          <p style={{ margin: "8px 0 18px", opacity: 0.9, fontSize: 15 }}>
+            {left} bookings still to go, {open.length} open quotes worth {money(openValue)}, and {low.length} tyre lines running low.
+          </p>
+          <div className="row wrap">
+            <Link href="/quotes?new=1" className="btn" style={{ background: "#fff", color: "#4B44D6", borderColor: "transparent" }}>
+              <Icon name="plus" /> New quote
+            </Link>
+            <Link href="/bookings" className="btn" style={{ background: "rgba(255,255,255,.14)", color: "#fff", borderColor: "rgba(255,255,255,.25)" }}>
+              <Icon name="calendar" /> Today&apos;s bookings
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* KPIs */}
+      <div className="grid kpis stagger">
+        <Card className="kpi" lift>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <span className="label">Revenue this week</span>
+            <span className="trend t-teal">
+              <Icon name="arrowUp" size={12} /> {weekTrend.toFixed(1)}%
+            </span>
+          </div>
+          <div className="value">
+            <CountUp value={thisWeek} format={(n) => money(n)} />
+          </div>
+          <div style={{ marginTop: 10 }}>
+            <Sparkline data={revenue.slice(-14).map((d) => d.value)} />
+          </div>
+        </Card>
+        <Card className="kpi" lift>
+          <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
+            <div>
+              <span className="label">Quote win rate</span>
+              <div className="value">
+                <CountUp value={winRate} format={(n) => `${Math.round(n)}%`} />
+              </div>
+              <div className="small muted" style={{ marginTop: 6 }}>
+                {decided.length} quotes decided
+              </div>
+            </div>
+            <Ring value={winRate} color="var(--purple)" size={70} label=" " />
+          </div>
+        </Card>
+        <Card className="kpi" lift>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <span className="label">Open quote value</span>
+            <span className="icon t-amber">
+              <Icon name="quote" />
+            </span>
+          </div>
+          <div className="value">
+            <CountUp value={openValue} format={(n) => money(n)} />
+          </div>
+          <div className="small muted" style={{ marginTop: 6 }}>
+            {open.length} quotes waiting · {db.quotes.filter((q) => q.status === "Follow-up").length} need a nudge
+          </div>
+        </Card>
+        <Card className="kpi" lift>
+          <div className="row" style={{ justifyContent: "space-between" }}>
+            <span className="label">Tyres in stock</span>
+            <span className="icon t-teal">
+              <Icon name="stock" />
+            </span>
+          </div>
+          <div className="value">
+            <CountUp value={tyres} />
+          </div>
+          <div className="small" style={{ marginTop: 6, color: low.length ? "var(--amber-ink)" : "var(--muted)", fontWeight: 600 }}>
+            {low.length} lines at or below reorder level
+          </div>
+        </Card>
       </div>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(320px, 1fr))", gap: 18 }}>
-        {/* Outstanding tasks */}
-        <section style={panel}>
-          <h2 style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 800 }}>Outstanding Tasks</h2>
-          {TASKS.map((t) => {
-            const s = tone(t.tone);
-            return (
-              <div key={t.text} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
-                <span style={{ width: 18, height: 18, borderRadius: 6, border: `2px solid ${C.border}`, flexShrink: 0 }} />
-                <span style={{ flex: 1, fontSize: 14 }}>{t.text}</span>
-                <span style={{ fontSize: 12, fontWeight: 700, color: s.color, background: s.bg, padding: "3px 8px", borderRadius: 99, whiteSpace: "nowrap" }}>{t.due}</span>
+      <div className="split-3">
+        <div className="grid" style={{ gap: 16 }}>
+          {/* Revenue */}
+          <Card className="rise">
+            <div className="card-head">
+              <div>
+                <h2>Revenue</h2>
+                <div className="sub">Daily takings, demo figures</div>
               </div>
-            );
-          })}
-        </section>
-
-        {/* Recent sales */}
-        <section style={panel}>
-          <h2 style={{ margin: "0 0 12px", fontSize: 17, fontWeight: 800 }}>Recent Sales</h2>
-          {SALES.map((s) => (
-            <div key={s.customer + s.time} style={{ display: "flex", alignItems: "center", gap: 12, padding: "10px 0", borderTop: `1px solid ${C.border}` }}>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontWeight: 700, fontSize: 14 }}>{s.customer}</div>
-                <div style={{ fontSize: 12, color: C.muted }}>
-                  {s.item} · {s.time}
+              <Segmented value={range} options={["7 days", "30 days"]} onChange={setRange} />
+            </div>
+            <div className="row" style={{ gap: 26, marginBottom: 12 }}>
+              <div>
+                <div className="small muted">Total</div>
+                <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 22 }}>
+                  <CountUp value={series.reduce((s, d) => s + d.value, 0)} format={(n) => money(n)} />
                 </div>
               </div>
-              <div style={{ fontWeight: 800 }}>{s.amount}</div>
+              <div>
+                <div className="small muted">Daily average</div>
+                <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 22 }}>
+                  <CountUp value={series.reduce((s, d) => s + d.value, 0) / series.length} format={(n) => money(n)} />
+                </div>
+              </div>
             </div>
-          ))}
-        </section>
+            <AreaChart key={range} data={series.map((d) => d.value)} labels={series.map((d) => fmtDate(d.day, { day: "numeric", month: "short" }))} format={(n) => money(n)} />
+          </Card>
+
+          {/* AI Sales Manager */}
+          <Card className="ai rise">
+            <div className="card-head">
+              <div>
+                <div className="ai-tag">
+                  <Icon name="sparkles" size={12} /> AI Sales Manager
+                </div>
+                <h2 style={{ marginTop: 8 }}>Quotes worth chasing today</h2>
+              </div>
+              <Link href="/quotes" className="btn sm ghost">
+                All quotes <Icon name="arrowRight" size={14} />
+              </Link>
+            </div>
+            {followUps.length === 0 && <div className="small muted">All caught up. No quotes need a follow-up.</div>}
+            <div className="grid stagger" style={{ gap: 10 }}>
+              {followUps.map((q) => {
+                const c = cust(q.customerId);
+                const v = veh(q.vehicleId);
+                const t = quoteTotals(q);
+                const first = c?.name.split(" ")[0] ?? "there";
+                return (
+                  <div key={q.id} className="card" style={{ padding: 14, boxShadow: "none" }}>
+                    <div className="row" style={{ justifyContent: "space-between" }}>
+                      <div className="row">
+                        <b>{c?.name}</b>
+                        <Badge tone={q.status === "Follow-up" ? "amber" : "purple"} dot>
+                          {q.number} · {q.status}
+                        </Badge>
+                      </div>
+                      <b className="num">{money(t.total)}</b>
+                    </div>
+                    <div className="small muted" style={{ margin: "8px 0 12px", lineHeight: 1.6 }}>
+                      Suggested text: “Hi {c?.type === "Business" ? "team" : first}, just checking you got our quote for {v?.reg}. We can fit it this week. Reply YES to book.”
+                    </div>
+                    <div className="row wrap">
+                      <button
+                        className="btn sm primary"
+                        onClick={() => {
+                          setQuoteStatus(q.id, "Follow-up");
+                          setDismissed((d) => [...d, q.id]);
+                          toast(`Follow-up approved for ${c?.name} (demo, nothing sent)`, "send");
+                        }}
+                      >
+                        <Icon name="check" size={14} /> Approve
+                      </button>
+                      <button className="btn sm" onClick={() => setDismissed((d) => [...d, q.id])}>
+                        Not now
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+            <div className="small muted" style={{ marginTop: 12 }}>
+              PitFlow never contacts a customer without your approval.
+            </div>
+          </Card>
+        </div>
+
+        <div className="grid" style={{ gap: 16 }}>
+          {/* Today */}
+          <Card className="rise">
+            <div className="card-head">
+              <div>
+                <h2>Today in the workshop</h2>
+                <div className="sub">
+                  {todays.length} bookings across {BAYS.length} bays
+                </div>
+              </div>
+              <Link href="/bookings" className="btn sm ghost icon" aria-label="Open bookings">
+                <Icon name="arrowRight" size={15} />
+              </Link>
+            </div>
+            <div style={{ position: "relative", paddingLeft: 18 }}>
+              <div style={{ position: "absolute", left: 5, top: 6, bottom: 6, width: 2, background: "var(--border)", borderRadius: 2 }} />
+              {todays.map((b) => {
+                const v = veh(b.vehicleId);
+                const now = b.start <= nowMins && nowMins < b.start + b.duration;
+                const tone = b.status === "Done" ? "var(--teal)" : b.status === "In progress" || now ? "var(--purple)" : "var(--border-strong)";
+                return (
+                  <div key={b.id} style={{ position: "relative", padding: "8px 0" }}>
+                    <span style={{ position: "absolute", left: -18, top: 13, width: 12, height: 12, borderRadius: 9, background: tone, boxShadow: "0 0 0 3px var(--surface)" }} />
+                    <div className="row" style={{ justifyContent: "space-between" }}>
+                      <b className="num">{fmtTime(b.start)}</b>
+                      <Badge tone={b.status === "Done" ? "teal" : b.status === "In progress" ? "purple" : "grey"}>{b.status}</Badge>
+                    </div>
+                    <div className="small" style={{ fontWeight: 600 }}>{b.service}</div>
+                    <div className="small muted">
+                      {v?.reg} · {cust(b.customerId)?.name} · {BAYS[b.bay]}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </Card>
+
+          {/* Tasks */}
+          <Card className="rise">
+            <div className="card-head">
+              <h2>Tasks</h2>
+              <span className="sub">
+                {db.tasks.filter((t) => !t.done).length} open
+              </span>
+            </div>
+            {db.tasks.map((t) => (
+              <div key={t.id} className="row" style={{ padding: "9px 0", borderTop: "1px solid var(--border)", alignItems: "flex-start" }}>
+                <button className={`check ${t.done ? "on" : ""}`} onClick={() => toggleTask(t.id)} aria-label={t.done ? "Mark not done" : "Mark done"}>
+                  {t.done && <Icon name="check" size={13} stroke={3} />}
+                </button>
+                <span className={`small ${t.done ? "strike" : ""}`} style={{ flex: 1, fontWeight: 550 }}>
+                  {t.href && !t.done ? (
+                    <Link href={t.href} style={{ textDecoration: "none" }}>
+                      {t.text}
+                    </Link>
+                  ) : (
+                    t.text
+                  )}
+                </span>
+                <Badge tone={t.due === "Today" ? "red" : t.due === "Tomorrow" ? "amber" : "teal"}>{t.due}</Badge>
+              </div>
+            ))}
+          </Card>
+
+          {/* Low stock */}
+          <Card className="rise">
+            <div className="card-head">
+              <h2>Running low</h2>
+              <Link href="/stock" className="btn sm ghost">
+                Stock <Icon name="arrowRight" size={14} />
+              </Link>
+            </div>
+            {low.slice(0, 4).map((s) => {
+              const pct = Math.min(100, (s.qty / (s.reorderAt * 2)) * 100);
+              return (
+                <div key={s.id} style={{ padding: "8px 0" }}>
+                  <div className="row small" style={{ justifyContent: "space-between", marginBottom: 6 }}>
+                    <span>
+                      <b>{s.size}</b> <span className="muted">{s.brand}</span>
+                    </span>
+                    <span className="num" style={{ fontWeight: 700, color: s.qty < s.reorderAt / 2 ? "var(--red-ink)" : "var(--amber-ink)" }}>
+                      {s.qty} left
+                    </span>
+                  </div>
+                  <div className="meter">
+                    <i style={{ width: `${pct}%`, background: s.qty < s.reorderAt / 2 ? "var(--red)" : "var(--amber)" }} />
+                  </div>
+                </div>
+              );
+            })}
+          </Card>
+        </div>
       </div>
-    </AppShell>
+    </div>
   );
 }

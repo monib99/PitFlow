@@ -8,6 +8,8 @@ import Vehicles from "@/app/vehicles/page";
 import Quotes from "@/app/quotes/page";
 import Stock from "@/app/stock/page";
 import Bookings from "@/app/bookings/page";
+import Sales from "@/app/sales/page";
+import Purchases from "@/app/purchases/page";
 
 const PAGES: Record<string, () => React.ReactElement> = {
   "/": Dashboard,
@@ -16,6 +18,8 @@ const PAGES: Record<string, () => React.ReactElement> = {
   "/quotes": Quotes,
   "/stock": Stock,
   "/bookings": Bookings,
+  "/sales": Sales,
+  "/purchases": Purchases,
 };
 
 function App() {

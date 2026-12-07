@@ -135,6 +135,8 @@ export const SERVICES = [
 ];
 
 export const VAT = 0.2;
+/** A sale under this margin (% of the price before VAT) is flagged. */
+export const LOW_MARGIN = 25;
 
 /* ---------- date helpers (local time, never UTC) ---------- */
 export function isoDay(d: Date): string {
@@ -266,7 +268,7 @@ export function seed(): DB {
 
   const stock: StockItem[] = [
     { id: "s1", size: "205/55 R16", brand: "Michelin", pattern: "Primacy 4+", tier: "Premium", season: "Summer", qty: 4, reorderAt: 8, cost: 72, price: 98 , lastSold: daysFromToday(-1) },
-    { id: "s2", size: "205/55 R16", brand: "Hankook", pattern: "Ventus Prime 4", tier: "Mid-range", season: "Summer", qty: 16, reorderAt: 8, cost: 48, price: 69 , lastSold: daysFromToday(-2) },
+    { id: "s2", size: "205/55 R16", brand: "Hankook", pattern: "Ventus Prime 4", tier: "Mid-range", season: "Summer", qty: 16, reorderAt: 8, cost: 51, price: 69 , lastSold: daysFromToday(-2) },
     { id: "s3", size: "205/55 R16", brand: "Davanti", pattern: "DX390", tier: "Budget", season: "Summer", qty: 22, reorderAt: 10, cost: 31, price: 49 , lastSold: daysFromToday(0) },
     { id: "s4", size: "225/45 R18", brand: "Continental", pattern: "PremiumContact 7", tier: "Premium", season: "Summer", qty: 6, reorderAt: 4, cost: 96, price: 129 , lastSold: daysFromToday(-3) },
     { id: "s5", size: "225/45 R18", brand: "Falken", pattern: "Azenis FK520", tier: "Mid-range", season: "Summer", qty: 8, reorderAt: 4, cost: 64, price: 89 , lastSold: daysFromToday(-5) },
@@ -347,13 +349,13 @@ export function seed(): DB {
 
   /* ---- supplier invoices ---- */
   const purchases: Purchase[] = [
-    { id: "p1", supplier: "Midlands Tyre Supply", ref: "MTS-88412", date: daysFromToday(-1), source: "Scanned", lines: [{ stockId: "s2", qty: 8, cost: 48 }, { stockId: "s3", qty: 10, cost: 31 }] },
+    { id: "p1", supplier: "Midlands Tyre Supply", ref: "MTS-88412", date: daysFromToday(-1), source: "Scanned", lines: [{ stockId: "s2", qty: 8, cost: 51 }, { stockId: "s3", qty: 10, cost: 31 }] },
     { id: "p2", supplier: "Northway Wholesale", ref: "NW/5521", date: daysFromToday(-4), source: "Scanned", lines: [{ stockId: "s1", qty: 4, cost: 72 }, { stockId: "s4", qty: 4, cost: 96 }] },
     { id: "p3", supplier: "TyreHub Direct", ref: "TH-20931", date: daysFromToday(-9), source: "Typed", lines: [{ stockId: "s13", qty: 12, cost: 33 }, { stockId: "s8", qty: 6, cost: 58 }] },
   ];
   const supplierPrices: SupplierPrice[] = [];
   stock.forEach((st, i) => {
-    supplierPrices.push({ stockId: st.id, supplier: SUPPLIERS[0], cost: st.cost });
+    supplierPrices.push({ stockId: st.id, supplier: SUPPLIERS[0], cost: st.id === "s2" ? 48 : st.cost });
     supplierPrices.push({ stockId: st.id, supplier: SUPPLIERS[1], cost: Math.round((st.cost * (i % 3 === 0 ? 0.94 : 1.04)) * 100) / 100 });
     supplierPrices.push({ stockId: st.id, supplier: SUPPLIERS[2], cost: Math.round((st.cost * (i % 4 === 1 ? 0.97 : 1.08)) * 100) / 100 });
   });

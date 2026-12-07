@@ -10,7 +10,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "@/components/brand";
 import { AreaChart, Badge, Card, CountUp, Ring, Segmented, Sparkline, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
-import { BAYS, daysFromToday, demoRevenue, fmtDate, fmtTime, money, quoteTotals } from "@/lib/data";
+import { BAYS, LOW_MARGIN, daysFromToday, daysUntil, demoRevenue, fmtDate, fmtTime, lineTotals, money, quoteTotals } from "@/lib/data";
 
 function greeting() {
   const h = new Date().getHours();
@@ -23,18 +23,34 @@ export default function Dashboard() {
   const [range, setRange] = useState<"7 days" | "30 days">("30 days");
   const [dismissed, setDismissed] = useState<string[]>([]);
 
-  const revenue = useMemo(() => demoRevenue(), []);
-  const series = range === "7 days" ? revenue.slice(-7) : revenue;
-  const thisWeek = revenue.slice(-7).reduce((s, d) => s + d.value, 0);
-  const lastWeek = revenue.slice(-14, -7).reduce((s, d) => s + d.value, 0);
-  const weekTrend = ((thisWeek - lastWeek) / lastWeek) * 100;
-
   const today = daysFromToday(0);
+  const todaySales = db.sales.filter((x) => x.date === today);
+  const day = todaySales.reduce(
+    (a, x) => {
+      const t = lineTotals(x.lines);
+      return { total: a.total + t.total, net: a.net + t.net, profit: a.profit + t.margin };
+    },
+    { total: 0, net: 0, profit: 0 },
+  );
+  const lowMarginSales = todaySales.filter((x) => lineTotals(x.lines).marginPct < LOW_MARGIN);
+  const costRises = db.purchases
+    .filter((p) => daysUntil(p.date) > -14)
+    .flatMap((p) => p.lines.map((l) => ({ l, p })))
+    .filter(({ l }) => {
+      const prev = db.supplierPrices.find((x) => x.stockId === l.stockId && x.supplier === "Midlands Tyre Supply");
+      return prev ? l.cost > prev.cost : false;
+    });
+  const slow = db.stock.filter((x) => daysUntil(x.lastSold) < -60 && x.qty > 0);
+  const revenue = useMemo(() => {
+    const r = demoRevenue();
+    r[r.length - 1] = { ...r[r.length - 1], value: Math.round(day.total) };
+    return r;
+  }, [day.total]);
+  const series = range === "7 days" ? revenue.slice(-7) : revenue;
+
   const todays = db.bookings.filter((b) => b.date === today).sort((a, b) => a.start - b.start);
   const left = todays.filter((b) => b.status !== "Done").length;
 
-  const decided = db.quotes.filter((q) => q.status === "Won" || q.status === "Lost");
-  const winRate = decided.length ? (db.quotes.filter((q) => q.status === "Won").length / decided.length) * 100 : 0;
   const open = db.quotes.filter((q) => ["Draft", "Sent", "Follow-up"].includes(q.status));
   const openValue = open.reduce((s, q) => s + quoteTotals(q).total, 0);
   const tyres = db.stock.reduce((s, x) => s + x.qty, 0);
@@ -61,11 +77,14 @@ export default function Dashboard() {
           </div>
           <h2>{greeting()}. Here is your shop today.</h2>
           <p style={{ margin: "8px 0 18px", opacity: 0.9, fontSize: 15 }}>
-            {left} bookings still to go, {open.length} open quotes worth {money(openValue)}, and {low.length} tyre lines running low.
+            So far today: {money(day.total)} taken and {money(day.profit)} gross profit. {left} bookings still to go and {open.length} open quotes worth {money(openValue)}.
           </p>
           <div className="row wrap">
-            <Link href="/quotes?new=1" className="btn" style={{ background: "#fff", color: "#4B44D6", borderColor: "transparent" }}>
-              <Icon name="plus" /> New quote
+            <Link href="/sales?new=1" className="btn" style={{ background: "#fff", color: "#4B44D6", borderColor: "transparent" }}>
+              <Icon name="plus" /> Record a sale
+            </Link>
+            <Link href="/quotes?new=1" className="btn" style={{ background: "rgba(255,255,255,.14)", color: "#fff", borderColor: "rgba(255,255,255,.25)" }}>
+              <Icon name="quote" /> New quote
             </Link>
             <Link href="/bookings" className="btn" style={{ background: "rgba(255,255,255,.14)", color: "#fff", borderColor: "rgba(255,255,255,.25)" }}>
               <Icon name="calendar" /> Today&apos;s bookings
@@ -78,13 +97,11 @@ export default function Dashboard() {
       <div className="grid kpis stagger">
         <Card className="kpi" lift>
           <div className="row" style={{ justifyContent: "space-between" }}>
-            <span className="label">Revenue this week</span>
-            <span className="trend t-teal">
-              <Icon name="arrowUp" size={12} /> {weekTrend.toFixed(1)}%
-            </span>
+            <span className="label">Takings today</span>
+            <span className="trend t-grey">{todaySales.length} invoices</span>
           </div>
           <div className="value">
-            <CountUp value={thisWeek} format={(n) => money(n)} />
+            <CountUp value={day.total} format={(n) => money(n)} />
           </div>
           <div style={{ marginTop: 10 }}>
             <Sparkline data={revenue.slice(-14).map((d) => d.value)} />
@@ -93,15 +110,15 @@ export default function Dashboard() {
         <Card className="kpi" lift>
           <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
             <div>
-              <span className="label">Quote win rate</span>
-              <div className="value">
-                <CountUp value={winRate} format={(n) => `${Math.round(n)}%`} />
+              <span className="label">Gross profit today</span>
+              <div className="value" style={{ color: "var(--teal-ink)" }}>
+                <CountUp value={day.profit} format={(n) => money(n)} />
               </div>
               <div className="small muted" style={{ marginTop: 6 }}>
-                {decided.length} quotes decided
+                After tyre costs, before VAT
               </div>
             </div>
-            <Ring value={winRate} color="var(--purple)" size={70} label=" " />
+            <Ring value={day.net ? (day.profit / day.net) * 100 : 0} color="var(--teal)" size={70} />
           </div>
         </Card>
         <Card className="kpi" lift>
@@ -222,6 +239,64 @@ export default function Dashboard() {
         </div>
 
         <div className="grid" style={{ gap: 16 }}>
+          {/* Daily owner report */}
+          <Card className="rise">
+            <div className="card-head">
+              <div>
+                <h2>Daily owner report</h2>
+                <div className="sub">What needs your eye today</div>
+              </div>
+              <span className="badge t-teal"><span className="live" /> Live</span>
+            </div>
+            <div className="grid" style={{ gridTemplateColumns: "repeat(3, minmax(0,1fr))", gap: 8, marginBottom: 12 }}>
+              {[
+                ["Takings", money(day.total)],
+                ["Profit", money(day.profit)],
+                ["Margin", `${day.net ? Math.round((day.profit / day.net) * 100) : 0}%`],
+              ].map(([k, v]) => (
+                <div key={k} style={{ padding: 10, borderRadius: 12, background: "var(--surface-2)", border: "1px solid var(--border)" }}>
+                  <div className="small muted">{k}</div>
+                  <div className="num" style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 17 }}>{v}</div>
+                </div>
+              ))}
+            </div>
+            {[
+              ...lowMarginSales.map((x) => ({ tone: "red", text: `${x.number} sold at ${Math.round(lineTotals(x.lines).marginPct)}% margin by ${x.staff}`, href: `/sales?id=${x.id}` })),
+              ...costRises.slice(0, 2).map(({ l, p }) => ({ tone: "amber", text: `${p.supplier} raised the cost of ${db.stock.find((x) => x.id === l.stockId)?.size} to ${money(l.cost)}`, href: "/purchases" })),
+              ...(low.length ? [{ tone: "amber", text: `${low.length} tyre lines at or below reorder level`, href: "/stock" }] : []),
+              ...(slow.length ? [{ tone: "grey", text: `${slow.length} lines not sold for 60+ days (${money(slow.reduce((a, x) => a + x.qty * x.cost, 0))} tied up)`, href: "/stock" }] : []),
+            ].map((a, i) => (
+              <Link key={i} href={a.href} className="list-item" style={{ margin: 0, width: "100%", padding: "8px 6px" }}>
+                <span className={`badge t-${a.tone}`} style={{ padding: 4 }}><span className="dot" /></span>
+                <span className="small" style={{ flex: 1, fontWeight: 550 }}>{a.text}</span>
+                <Icon name="chevronRight" size={14} />
+              </Link>
+            ))}
+          </Card>
+
+          {/* Remote management: live activity */}
+          <Card className="rise">
+            <div className="card-head">
+              <div>
+                <h2>Live activity</h2>
+                <div className="sub">What your team is doing, even when you are away</div>
+              </div>
+            </div>
+            <div className="stagger">
+              {db.activity.slice(0, 6).map((a) => (
+                <div key={a.id} className="row" style={{ padding: "8px 0", alignItems: "flex-start" }}>
+                  <span style={{ width: 28, height: 28, borderRadius: 9, display: "grid", placeItems: "center", background: a.icon === "alert" ? "var(--red-soft)" : "var(--purple-soft)", color: a.icon === "alert" ? "var(--red-ink)" : "var(--purple-ink)", flexShrink: 0 }}>
+                    <Icon name={a.icon} size={14} />
+                  </span>
+                  <div style={{ flex: 1 }}>
+                    <div className="small" style={{ fontWeight: 550 }}>{a.text}</div>
+                    <div className="small muted">{a.who} · {a.at}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </Card>
+
           {/* Today */}
           <Card className="rise">
             <div className="card-head">

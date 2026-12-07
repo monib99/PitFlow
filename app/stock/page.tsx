@@ -9,7 +9,7 @@ import { useMemo, useState } from "react";
 import { Icon } from "@/components/brand";
 import { Badge, Card, CountUp, Empty, PageHead, Segmented, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
-import { Season, Tier, money } from "@/lib/data";
+import { Season, Tier, daysUntil, money } from "@/lib/data";
 
 type Sort = "Size" | "Lowest stock" | "Best margin";
 
@@ -137,6 +137,7 @@ export default function StockPage() {
                             {s.brand} {s.pattern}
                             {s.season !== "Summer" ? ` · ${s.season}` : ""}
                           </div>
+                          {daysUntil(s.lastSold) < -60 && <Badge tone="grey">Slow: no sale in {-daysUntil(s.lastSold)} days</Badge>}
                         </td>
                         <td>
                           <Badge tone={s.tier === "Premium" ? "purple" : s.tier === "Mid-range" ? "teal" : "grey"}>{s.tier}</Badge>

@@ -6,7 +6,7 @@
 */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { DB, Booking, Customer, Quote, QuoteStatus, Vehicle, seed } from "./data";
+import { DB, Booking, Customer, Purchase, Quote, QuoteStatus, Sale, Vehicle, fmtTime, nowMinutes, seed, uid } from "./data";
 
 const KEY = "pitflow-demo-v2";
 
@@ -20,6 +20,8 @@ type Store = {
   addBooking: (b: Booking) => void;
   updateBooking: (id: string, patch: Partial<Booking>) => void;
   toggleTask: (id: string) => void;
+  addSale: (s: Sale) => void;
+  addPurchase: (p: Purchase) => void;
   reset: () => void;
 };
 
@@ -71,6 +73,27 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
       addBooking: (b) => update((d) => ({ ...d, bookings: [...d.bookings, b] })),
       updateBooking: (id, patch) => update((d) => ({ ...d, bookings: d.bookings.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
       toggleTask: (id) => update((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) })),
+      addSale: (sale) =>
+        update((d) => ({
+          ...d,
+          sales: [sale, ...d.sales],
+          stock: d.stock.map((st) => {
+            const used = sale.lines.filter((l) => l.stockId === st.id).reduce((n, l) => n + l.qty, 0);
+            return used ? { ...st, qty: Math.max(0, st.qty - used), lastSold: sale.date } : st;
+          }),
+          activity: [{ id: uid("a"), who: sale.staff, text: `Invoice ${sale.number} raised`, at: fmtTime(nowMinutes()), icon: "pound" }, ...d.activity],
+        })),
+      addPurchase: (pu) =>
+        update((d) => ({
+          ...d,
+          purchases: [pu, ...d.purchases],
+          stock: d.stock.map((st) => {
+            const ls = pu.lines.filter((l) => l.stockId === st.id);
+            if (!ls.length) return st;
+            return { ...st, qty: st.qty + ls.reduce((n, l) => n + l.qty, 0), cost: ls[ls.length - 1].cost };
+          }),
+          activity: [{ id: uid("a"), who: "You (owner)", text: `Approved supplier invoice ${pu.ref} from ${pu.supplier}`, at: fmtTime(nowMinutes()), icon: "stock" }, ...d.activity],
+        })),
       reset: () => setDb(seed()),
     };
   }, [db, update]);

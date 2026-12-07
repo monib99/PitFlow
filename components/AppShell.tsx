@@ -71,10 +71,12 @@ function Frame({ children }: { children: React.ReactNode }) {
 
   const nav: NavItem[] = [
     { label: "Dashboard", icon: "dashboard", href: "/" },
+    { label: "Sales", icon: "pound", href: "/sales", count: db.sales.filter((x) => x.date === today).length || undefined },
+    { label: "Purchases", icon: "scan", href: "/purchases" },
+    { label: "Stock", icon: "stock", href: "/stock", count: low || undefined },
+    { label: "Quotes", icon: "quote", href: "/quotes", count: openQuotes },
     { label: "Customers", icon: "customers", href: "/customers", count: db.customers.length },
     { label: "Vehicles", icon: "car", href: "/vehicles", count: db.vehicles.length },
-    { label: "Quotes", icon: "quote", href: "/quotes", count: openQuotes },
-    { label: "Stock", icon: "stock", href: "/stock", count: low || undefined },
     { label: "Bookings", icon: "calendar", href: "/bookings", count: todayBookings || undefined },
   ];
 
@@ -218,11 +220,15 @@ function Palette({ onClose, theme, setTheme }: { onClose: () => void; theme: str
   const cmds = useMemo<Cmd[]>(() => {
     const base: Cmd[] = [
       { group: "Go to", label: "Dashboard", icon: "dashboard", run: () => go("/") },
+      { group: "Go to", label: "Sales and invoices", icon: "pound", run: () => go("/sales") },
+      { group: "Go to", label: "Purchases", icon: "scan", run: () => go("/purchases") },
       { group: "Go to", label: "Customers", icon: "customers", run: () => go("/customers") },
       { group: "Go to", label: "Vehicles", icon: "car", run: () => go("/vehicles") },
       { group: "Go to", label: "Quotes", icon: "quote", run: () => go("/quotes") },
       { group: "Go to", label: "Stock", icon: "stock", run: () => go("/stock") },
       { group: "Go to", label: "Bookings", icon: "calendar", run: () => go("/bookings") },
+      { group: "Actions", label: "Record a sale", icon: "plus", run: () => go("/sales?new=1") },
+      { group: "Actions", label: "Scan a supplier invoice", icon: "scan", run: () => go("/purchases?scan=1") },
       { group: "Actions", label: "New quote", hint: "Quote calculator", icon: "plus", run: () => go("/quotes?new=1") },
       { group: "Actions", label: "New booking", icon: "calendar", run: () => go("/bookings?new=1") },
       { group: "Actions", label: "Add customer", icon: "user", run: () => go("/customers?new=1") },

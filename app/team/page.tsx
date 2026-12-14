@@ -8,10 +8,30 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { Icon } from "@/components/brand";
-import { Avatar, Badge, Card, Empty, PageHead, useToast } from "@/components/ui";
+import { Avatar, Badge, Card, Empty, PageHead, Segmented, useToast } from "@/components/ui";
 import { ROLE_LABEL, Role, useAuth, Profile } from "@/lib/auth";
 import { DEMO_MODE, supabase } from "@/lib/supabase";
 import { initials } from "@/lib/data";
+import { PayAndExpenses, Staff } from "@/components/TeamPay";
+
+type Tab = "Expenses" | "Staff & wages" | "Logins & roles";
+
+export default function TeamPage() {
+  const { can } = useAuth();
+  const tabs: Tab[] = can.wages ? ["Expenses", "Staff & wages", "Logins & roles"] : ["Expenses"];
+  const [tab, setTab] = useState<Tab>("Expenses");
+  if (!can.expenses) return <Card><Empty icon="alert" title="Team & Pay is for managers and the owner" /></Card>;
+  return (
+    <>
+      <PageHead title="Team & Pay" sub={can.wages ? "Your team, what you pay them and every business expense in one place." : "Record and check business expenses. Wages are only visible to the owner."}>
+        {tabs.length > 1 && <Segmented value={tab} options={tabs} onChange={setTab} />}
+      </PageHead>
+      {tab === "Expenses" && <PayAndExpenses />}
+      {tab === "Staff & wages" && can.wages && <Staff />}
+      {tab === "Logins & roles" && can.team && <Logins />}
+    </>
+  );
+}
 
 const ROLES: { role: Role; what: string }[] = [
   { role: "superadmin", what: "Everything, including the team, profit, purchases and suppliers." },
@@ -28,7 +48,7 @@ const DEMO_TEAM: Profile[] = [
   { id: "4", shop_id: "demo", email: "new.starter@example.com", full_name: "New Starter", role: "pending" },
 ];
 
-export default function TeamPage() {
+function Logins() {
   const { profile, can } = useAuth();
   const toast = useToast();
   const [team, setTeam] = useState<Profile[] | null>(DEMO_MODE ? DEMO_TEAM : null);
@@ -62,7 +82,6 @@ export default function TeamPage() {
 
   return (
     <>
-      <PageHead title="Team and roles" sub="Decide who can see what. Everyone signs up with their own email and password." />
       <div className="split">
         <div className="grid" style={{ gap: 16 }}>
           {pending.length > 0 && (

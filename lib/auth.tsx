@@ -13,7 +13,7 @@ type Auth = {
   profile: Profile;
   shopName: string;
   signOut: () => Promise<void>;
-  can: { profit: boolean; purchases: boolean; team: boolean; delete: boolean };
+  can: { profit: boolean; purchases: boolean; team: boolean; delete: boolean; expenses: boolean; wages: boolean; reports: boolean };
 };
 
 const DEMO_PROFILE: Profile = { id: "demo", shop_id: "demo", email: null, full_name: "Business Owner", role: "superadmin" };
@@ -22,7 +22,8 @@ export const ROLE_LABEL: Record<Role, string> = { pending: "Waiting for approval
 
 function permissions(role: Role) {
   const boss = role === "manager" || role === "superadmin";
-  return { profit: boss, purchases: boss, team: role === "superadmin", delete: boss };
+  const owner = role === "superadmin";
+  return { profit: boss, purchases: boss, team: owner, delete: boss, expenses: boss, wages: owner, reports: boss };
 }
 
 const Ctx = createContext<Auth>({ profile: DEMO_PROFILE, shopName: "Demo Tyres Ltd", signOut: async () => {}, can: permissions("superadmin") });

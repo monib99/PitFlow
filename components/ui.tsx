@@ -202,7 +202,7 @@ export function Segmented<T extends string>({ value, options, onChange }: { valu
     <div className="seg" ref={ref} role="tablist">
       <span className="thumb" style={thumb} />
       {options.map((o) => (
-        <button key={o} data-v={o} role="tab" aria-selected={o === value} className={o === value ? "on" : ""} onClick={() => onChange(o)}>
+        <button key={o} type="button" data-v={o} role="tab" aria-selected={o === value} className={o === value ? "on" : ""} onClick={() => onChange(o)}>
           {o}
         </button>
       ))}

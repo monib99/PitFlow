@@ -11,7 +11,7 @@ import { Icon } from "@/components/brand";
 import { AreaChart, Badge, Card, CountUp, Ring, Segmented, Sparkline, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
-import { BAYS, LOW_MARGIN, daysFromToday, daysUntil, demoRevenue, fmtDate, fmtTime, lineTotals, money, quoteTotals } from "@/lib/data";
+import { BAYS, LOW_MARGIN, daysFromToday, daysUntil, demoRevenue, fmtDate, fmtTime, liveSales, money, quoteTotals, saleTotals } from "@/lib/data";
 
 function greeting() {
   const h = new Date().getHours();
@@ -26,15 +26,15 @@ export default function Dashboard() {
   const [dismissed, setDismissed] = useState<string[]>([]);
 
   const today = daysFromToday(0);
-  const todaySales = db.sales.filter((x) => x.date === today);
+  const todaySales = liveSales(db.sales).filter((x) => x.date === today);
   const day = todaySales.reduce(
     (a, x) => {
-      const t = lineTotals(x.lines);
+      const t = saleTotals(x);
       return { total: a.total + t.total, net: a.net + t.net, profit: a.profit + t.margin };
     },
     { total: 0, net: 0, profit: 0 },
   );
-  const lowMarginSales = todaySales.filter((x) => lineTotals(x.lines).marginPct < LOW_MARGIN);
+  const lowMarginSales = todaySales.filter((x) => saleTotals(x).marginPct < LOW_MARGIN);
   const costRises = db.purchases
     .filter((p) => daysUntil(p.date) > -14)
     .flatMap((p) => p.lines.map((l) => ({ l, p })))
@@ -56,6 +56,8 @@ export default function Dashboard() {
   const open = db.quotes.filter((q) => ["Draft", "Sent", "Follow-up"].includes(q.status));
   const openValue = open.reduce((s, q) => s + quoteTotals(q).total, 0);
   const tyres = db.stock.reduce((s, x) => s + x.qty, 0);
+  const stockCost = db.stock.reduce((s, x) => s + x.qty * x.cost, 0);
+  const stockSale = db.stock.reduce((s, x) => s + x.qty * x.price, 0);
   const low = db.stock.filter((s) => s.qty <= s.reorderAt).sort((a, b) => a.qty / a.reorderAt - b.qty / b.reorderAt);
 
   const cust = (id: string) => db.customers.find((c) => c.id === id);
@@ -152,6 +154,35 @@ export default function Dashboard() {
           </div>
         </Card>
       </div>
+
+      {can.profit && (
+        <Card className="rise" style={{ marginTop: 16 }}>
+          <div className="card-head">
+            <div>
+              <h2>Stock valuation</h2>
+              <span className="sub">{tyres} tyres on the shelf right now, ex VAT. Updates with every sale and delivery.</span>
+            </div>
+            <Link className="btn sm ghost" href="/stock">Stock <Icon name="arrowRight" size={14} /></Link>
+          </div>
+          <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: 14 }}>
+            <div>
+              <div className="small muted" style={{ fontWeight: 650 }}>Total stock value</div>
+              <div className="num" style={{ fontSize: 26, fontWeight: 800, fontFamily: "var(--display)" }}><CountUp value={stockCost} format={(n) => money(n)} /></div>
+              <div className="small muted">What you paid for the tyres you hold</div>
+            </div>
+            <div>
+              <div className="small muted" style={{ fontWeight: 650 }}>Potential sale value</div>
+              <div className="num" style={{ fontSize: 26, fontWeight: 800, fontFamily: "var(--display)", color: "var(--purple-ink)" }}><CountUp value={stockSale} format={(n) => money(n)} /></div>
+              <div className="small muted">If all of it sold at your list prices. Not yet earned.</div>
+            </div>
+            <div>
+              <div className="small muted" style={{ fontWeight: 650 }}>Potential gross margin</div>
+              <div className="num" style={{ fontSize: 26, fontWeight: 800, fontFamily: "var(--display)", color: "var(--teal-ink)" }}><CountUp value={stockSale - stockCost} format={(n) => money(n)} /></div>
+              <div className="small muted">{stockSale ? Math.round(((stockSale - stockCost) / stockSale) * 100) : 0}% of sale value, indicative only</div>
+            </div>
+          </div>
+        </Card>
+      )}
 
       <div className="split-3">
         <div className="grid" style={{ gap: 16 }}>
@@ -263,7 +294,7 @@ export default function Dashboard() {
               ))}
             </div>
             {[
-              ...lowMarginSales.map((x) => ({ tone: "red", text: `${x.number} sold at ${Math.round(lineTotals(x.lines).marginPct)}% margin by ${x.staff}`, href: `/sales?id=${x.id}` })),
+              ...lowMarginSales.map((x) => ({ tone: "red", text: `${x.number} sold at ${Math.round(saleTotals(x).marginPct)}% margin by ${x.staff}`, href: `/sales?id=${x.id}` })),
               ...costRises.slice(0, 2).map(({ l, p }) => ({ tone: "amber", text: `${p.supplier} raised the cost of ${db.stock.find((x) => x.id === l.stockId)?.size} to ${money(l.cost)}`, href: "/purchases" })),
               ...(low.length ? [{ tone: "amber", text: `${low.length} tyre lines at or below reorder level`, href: "/stock" }] : []),
               ...(slow.length ? [{ tone: "grey", text: `${slow.length} lines not sold for 60+ days (${money(slow.reduce((a, x) => a + x.qty * x.cost, 0))} tied up)`, href: "/stock" }] : []),

@@ -12,7 +12,10 @@ import { Badge, Card, CountUp, Empty, Modal, PageHead, Plate, Segmented, Stepper
 import { useStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { useQuery } from "@/lib/query";
-import { LOW_MARGIN, PayMethod, QuoteLine, SERVICES, STAFF, Sale, daysFromToday, daysUntil, fmtDate, fmtTime, lineTotals, money, nowMinutes, uid } from "@/lib/data";
+import { Business, LOW_MARGIN, PAY_METHODS, PayMethod, QuoteLine, SERVICES, STAFF, Sale, SaleStatus, daysFromToday, daysUntil, fmtDate, fmtTime, liveSales, money, nextInvoiceNumber, nowMinutes, payLabel, saleTotals, uid } from "@/lib/data";
+import { business, emailInvoice, fileName, invoiceEmail, invoicePdf, savePdf } from "@/lib/pdf";
+
+const STATUS_TONE: Record<SaleStatus, "teal" | "red" | "amber"> = { Completed: "teal", Refunded: "red", Cancelled: "amber" };
 
 type Range = "Today" | "7 days" | "All";
 
@@ -23,6 +26,7 @@ export default function SalesPage() {
   const [range, setRange] = useState<Range>("Today");
   const [adding, setAdding] = useState(false);
   const [invoice, setInvoice] = useState<string | null>(null);
+  const [details, setDetails] = useState(false);
 
   useEffect(() => {
     if (query.get("new")) setAdding(true);
@@ -37,9 +41,9 @@ export default function SalesPage() {
         .sort((a, b) => (a.date === b.date ? b.time - a.time : a.date < b.date ? 1 : -1)),
     [db.sales, range],
   );
-  const sum = list.reduce(
+  const sum = liveSales(list).reduce(
     (a, s) => {
-      const t = lineTotals(s.lines);
+      const t = saleTotals(s);
       return { total: a.total + t.total, net: a.net + t.net, profit: a.profit + t.margin, low: a.low + (t.marginPct < LOW_MARGIN ? 1 : 0) };
     },
     { total: 0, net: 0, profit: 0, low: 0 },
@@ -51,6 +55,11 @@ export default function SalesPage() {
     <>
       <PageHead title="Sales and invoices" sub="Record a sale in seconds. PitFlow raises the invoice and works out the profit for you.">
         <Segmented value={range} options={["Today", "7 days", "All"]} onChange={setRange} />
+        {can.delete && (
+          <button className="btn" onClick={() => setDetails(true)}>
+            <Icon name="building" /> Invoice details
+          </button>
+        )}
         <button className="btn primary" onClick={() => setAdding(true)}>
           <Icon name="plus" /> Record a sale
         </button>
@@ -60,7 +69,7 @@ export default function SalesPage() {
         <Card className="kpi">
           <span className="label">Takings, inc VAT</span>
           <div className="value"><CountUp value={sum.total} format={(n) => money(n)} /></div>
-          <div className="small muted">{list.length} invoices</div>
+          <div className="small muted">{liveSales(list).length} invoices{list.length > liveSales(list).length ? `, ${list.length - liveSales(list).length} refunded or cancelled` : ""}</div>
         </Card>
         {can.profit && <><Card className="kpi">
           <span className="label">Gross profit</span>
@@ -97,11 +106,12 @@ export default function SalesPage() {
               </thead>
               <tbody>
                 {list.map((s) => {
-                  const t = lineTotals(s.lines);
-                  const low = t.marginPct < LOW_MARGIN;
+                  const t = saleTotals(s);
+                  const st = s.status ?? "Completed";
+                  const low = st === "Completed" && t.marginPct < LOW_MARGIN;
                   const tyre = s.lines.find((l) => l.kind === "tyre");
                   return (
-                    <tr key={s.id} onClick={() => setInvoice(s.id)} style={{ cursor: "pointer" }}>
+                    <tr key={s.id} onClick={() => setInvoice(s.id)} style={{ cursor: "pointer", opacity: st === "Completed" ? 1 : 0.6 }}>
                       <td>
                         <b className="num">{s.number}</b>
                         <div className="small muted num">
@@ -116,14 +126,17 @@ export default function SalesPage() {
                         {tyre ? `${tyre.qty} × ${tyre.label}` : s.lines[0]?.label}
                         <div className="muted">by {s.staff}</div>
                       </td>
-                      <td className="r num"><b>{money(t.total, 2)}</b></td>
+                      <td className="r num">
+                        <b style={{ textDecoration: st === "Completed" ? undefined : "line-through" }}>{money(t.total, 2)}</b>
+                        {st !== "Completed" && <div className="small"><Badge tone={STATUS_TONE[st]}>{st}</Badge></div>}
+                      </td>
                       {can.profit && <td className="r num">
                         <b style={{ color: low ? "var(--red-ink)" : "var(--teal-ink)" }}>{money(t.margin, 2)}</b>
                         <div className="small">
                           {low ? <Badge tone="red">{Math.round(t.marginPct)}% low</Badge> : <span className="muted">{Math.round(t.marginPct)}%</span>}
                         </div>
                       </td>}
-                      <td><Badge tone={s.pay === "Account" ? "purple" : "grey"}>{s.pay}</Badge></td>
+                      <td><Badge tone={s.pay === "Card" ? "purple" : s.pay === "Cash" ? "teal" : "grey"}>{payLabel(s.pay)}</Badge></td>
                     </tr>
                   );
                 })}
@@ -144,12 +157,13 @@ export default function SalesPage() {
         />
       )}
       {open && <Invoice sale={open} onClose={() => setInvoice(null)} />}
+      {details && <BusinessDetails onClose={() => setDetails(false)} />}
     </>
   );
 }
 
 function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
-  const { db, addSale } = useStore();
+  const { db, completeSale } = useStore();
   const { can, profile } = useAuth();
   const toast = useToast();
   const inStock = db.stock.filter((s) => s.qty > 0).sort((a, b) => a.size.localeCompare(b.size));
@@ -169,9 +183,9 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
   const lines: QuoteLine[] = [];
   if (tyre) lines.push({ id: "t", label: `${tyre.brand} ${tyre.pattern} ${tyre.size}`, qty, unit, kind: "tyre", stockId: tyre.id, cost: tyre.cost });
   SERVICES.forEach((s) => svc[s.key] && lines.push({ id: s.key, label: s.label, qty: s.perTyre ? qty : 1, unit: s.unit, kind: "service" }));
-  const t = lineTotals(lines);
+  const t = saleTotals({ lines });
   const tyreMargin = tyre && unit ? ((unit - tyre.cost) / unit) * 100 : 0;
-  const number = `INV-${Math.max(2300, ...db.sales.map((s) => Number(s.number.replace(/\D/g, "")) || 0)) + 1}`;
+  const number = nextInvoiceNumber(db.sales);
 
   return (
     <Modal title="Record a sale" onClose={onClose} wide>
@@ -180,7 +194,7 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
           e.preventDefault();
           if (!tyre || !unit) return;
           const sale: Sale = { id: uid("sa"), number, date: daysFromToday(0), time: nowMinutes(), customerId: customerId || undefined, reg: reg.toUpperCase().trim() || undefined, lines: lines.map((l) => ({ ...l, id: uid("l") })), pay, staff };
-          addSale(sale);
+          completeSale(sale);
           toast(`${number} raised. Stock updated.`, "pound");
           onSaved(sale.id);
         }}
@@ -264,7 +278,7 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
         <div className="divider" />
         <div className="row wrap" style={{ justifyContent: "space-between", gap: 12 }}>
           <div className="row wrap" style={{ gap: 10 }}>
-            <Segmented value={pay} options={["Card", "Cash", "Account"]} onChange={setPay} />
+            <Segmented value={pay} options={PAY_METHODS} onChange={setPay} />
             <select className="input" style={{ width: "auto" }} value={staff} onChange={(e) => setStaff(e.target.value)} aria-label="Sold by">
               {staffList.map((s) => (
                 <option key={s}>{s}</option>
@@ -290,17 +304,58 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
 }
 
 function Invoice({ sale, onClose }: { sale: Sale; onClose: () => void }) {
-  const { db } = useStore();
-  const { can } = useAuth();
-  const t = lineTotals(sale.lines);
+  const { db, reverseSale, logSale } = useStore();
+  const { can, shopName } = useAuth();
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [reversing, setReversing] = useState(false);
+  const t = saleTotals(sale);
   const c = sale.customerId ? db.customers.find((x) => x.id === sale.customerId) : undefined;
+  const b = business(db, shopName);
+  const status = sale.status ?? "Completed";
+  const moves = db.movements.filter((m) => m.refId === sale.id);
+
+  async function download() {
+    setBusy(true);
+    try {
+      savePdf(await invoicePdf(sale, db, shopName), fileName("Invoice", sale.number));
+      logSale(sale.id, "Downloaded the invoice PDF");
+    } catch {
+      toast("Could not make the PDF", "alert");
+    }
+    setBusy(false);
+  }
+
+  async function email() {
+    setBusy(true);
+    try {
+      const m = invoiceEmail(sale, db, shopName);
+      const how = await emailInvoice(await invoicePdf(sale, db, shopName), fileName("Invoice", sale.number), m.to, m.subject, m.body);
+      if (how === "shared") {
+        logSale(sale.id, `Shared the invoice${m.to ? ` with ${m.to}` : ""}`);
+        toast("Invoice shared", "send");
+      } else if (how === "mailto") {
+        logSale(sale.id, `Opened an email to ${m.to || "the customer"}`);
+        toast("PDF downloaded. Attach it to the email that just opened.", "mail");
+      }
+    } catch {
+      toast("Could not prepare the email", "alert");
+    }
+    setBusy(false);
+  }
+
   return (
     <Modal title={`Invoice ${sale.number}`} onClose={onClose} wide>
+      {status !== "Completed" && (
+        <div className="small" style={{ marginBottom: 12, padding: 10, borderRadius: 10, background: "var(--red-soft)", color: "var(--red-ink)", fontWeight: 600 }}>
+          {status}: credit note {sale.creditNote}. This sale no longer counts in takings or profit.
+        </div>
+      )}
       <div style={{ border: "1px solid var(--border)", borderRadius: 14, padding: 20 }}>
         <div className="row wrap" style={{ justifyContent: "space-between", alignItems: "flex-start" }}>
           <div>
-            <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 18 }}>Demo Tyres Ltd</div>
-            <div className="small muted">Example address · VAT no. shown here</div>
+            <div style={{ fontFamily: "var(--display)", fontWeight: 800, fontSize: 18 }}>{b.name}</div>
+            <div className="small muted">{b.address || "Add your address under Invoice details"}{b.vatNo ? ` · VAT ${b.vatNo}` : ""}</div>
           </div>
           <div className="small" style={{ textAlign: "right" }}>
             <b className="num">{sale.number}</b>
@@ -312,6 +367,7 @@ function Invoice({ sale, onClose }: { sale: Sale; onClose: () => void }) {
             Bill to: <b>{c?.name ?? "Walk-in customer"}</b>
           </span>
           {sale.reg && <Plate reg={sale.reg} />}
+          {sale.quoteId && <span className="muted">From quote {db.quotes.find((q) => q.id === sale.quoteId)?.number}</span>}
         </div>
         {sale.lines.map((l) => (
           <div key={l.id} className="qline small">
@@ -321,31 +377,161 @@ function Invoice({ sale, onClose }: { sale: Sale; onClose: () => void }) {
           </div>
         ))}
         <div className="grid small" style={{ gap: 6, marginTop: 12, marginLeft: "auto", maxWidth: 260 }}>
-          <div className="row" style={{ justifyContent: "space-between" }}><span className="muted">Subtotal</span><b className="num">{money(t.net, 2)}</b></div>
+          <div className="row" style={{ justifyContent: "space-between" }}><span className="muted">Subtotal</span><b className="num">{money(t.subtotal, 2)}</b></div>
+          {t.discount > 0 && <div className="row" style={{ justifyContent: "space-between" }}><span className="muted">Discount {sale.discount}%</span><b className="num">−{money(t.discount, 2)}</b></div>}
           <div className="row" style={{ justifyContent: "space-between" }}><span className="muted">VAT 20%</span><b className="num">{money(t.vat, 2)}</b></div>
           <div className="row" style={{ justifyContent: "space-between", fontSize: 16 }}><b>Total</b><b className="num">{money(t.total, 2)}</b></div>
-          <div className="muted">Paid by {sale.pay === "Account" ? "monthly account" : sale.pay.toLowerCase()}</div>
+          <div className="muted">Paid by {payLabel(sale.pay).toLowerCase()}</div>
         </div>
       </div>
-      <div className="row wrap" style={{ justifyContent: "space-between", marginTop: 14 }}>
+
+      <div className="row wrap" style={{ justifyContent: "space-between", marginTop: 14, gap: 8 }}>
         <span className="small" style={{ visibility: can.profit ? "visible" : "hidden" }}>
           <span className="muted">Only you see this: </span>
           <b style={{ color: t.marginPct < LOW_MARGIN ? "var(--red-ink)" : "var(--teal-ink)" }}>
             profit {money(t.margin, 2)} ({Math.round(t.marginPct)}%)
           </b>
-          <span className="muted"> · sold by {sale.staff}</span>
         </span>
-        <button
-          className="btn sm"
-          onClick={() => {
-            try {
-              window.print();
-            } catch {}
-          }}
-        >
-          <Icon name="printer" size={14} /> Print
-        </button>
+        <div className="row wrap" style={{ gap: 8 }}>
+          {can.delete && status === "Completed" && (
+            <button className="btn sm ghost" onClick={() => setReversing(true)}>
+              <Icon name="refresh" size={14} /> Refund or cancel
+            </button>
+          )}
+          <button className="btn sm" onClick={email} disabled={busy} title="Optional. Opens your email or share sheet with the invoice.">
+            <Icon name="mail" size={14} /> Email (optional)
+          </button>
+          <button className="btn sm primary" onClick={download} disabled={busy}>
+            <Icon name="download" size={14} /> Download PDF
+          </button>
+        </div>
       </div>
+
+      <div className="grid" style={{ gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 14, marginTop: 16 }}>
+        <div>
+          <div className="small" style={{ fontWeight: 700, marginBottom: 6 }}>History</div>
+          {(sale.log ?? [{ at: `${sale.date}T${fmtTime(sale.time)}`, who: sale.staff, what: "Created the sale" }]).map((e, i) => (
+            <div key={i} className="small" style={{ padding: "6px 0", borderTop: "1px solid var(--border)" }}>
+              <b>{e.who}</b> <span className="muted">{e.what}</span>
+              <div className="muted num" style={{ fontSize: 11.5 }}>{fmtStamp(e.at)}</div>
+            </div>
+          ))}
+          <div className="small muted" style={{ paddingTop: 6 }}>Sold by {sale.staff}</div>
+        </div>
+        <div>
+          <div className="small" style={{ fontWeight: 700, marginBottom: 6 }}>Stock movements</div>
+          {moves.length === 0 && <div className="small muted">No tyres moved by this sale.</div>}
+          {moves.map((m) => {
+            const st = db.stock.find((x) => x.id === m.stockId);
+            return (
+              <div key={m.id} className="row small" style={{ padding: "6px 0", borderTop: "1px solid var(--border)", justifyContent: "space-between" }}>
+                <span>{st ? `${st.brand} ${st.size}` : m.stockId} <span className="muted">· {m.reason}</span></span>
+                <b className="num" style={{ color: m.qty < 0 ? "var(--red-ink)" : "var(--teal-ink)" }}>{m.qty > 0 ? `+${m.qty}` : m.qty}</b>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+
+      {reversing && (
+        <Reverse
+          sale={sale}
+          onClose={() => setReversing(false)}
+          onConfirm={(st, restock, reason) => {
+            reverseSale(sale.id, st, restock, reason);
+            setReversing(false);
+            toast(`${sale.number} ${st.toLowerCase()}${restock ? ". Tyres back in stock." : "."}`, "refresh");
+          }}
+        />
+      )}
+    </Modal>
+  );
+}
+
+function fmtStamp(at: string) {
+  const [d, t] = at.split("T");
+  if (!d || !t) return at;
+  if (at.endsWith("Z") || at.includes("+")) {
+    const x = new Date(at);
+    return `${x.toLocaleDateString("en-GB", { day: "numeric", month: "short" })} ${x.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}`;
+  }
+  return `${fmtDate(d, { day: "numeric", month: "short" })} ${t.slice(0, 5)}`;
+}
+
+function Reverse({ sale, onClose, onConfirm }: { sale: Sale; onClose: () => void; onConfirm: (s: "Refunded" | "Cancelled", restock: boolean, reason: string) => void }) {
+  const [kind, setKind] = useState<"Refunded" | "Cancelled">("Refunded");
+  const [restock, setRestock] = useState(false);
+  const [reason, setReason] = useState("");
+  const tyres = sale.lines.filter((l) => l.stockId).reduce((n, l) => n + l.qty, 0);
+  return (
+    <Modal title={`Refund or cancel ${sale.number}`} onClose={onClose}>
+      <div className="grid" style={{ gap: 14 }}>
+        <Segmented value={kind} options={["Refunded", "Cancelled"]} onChange={(v) => { setKind(v); setRestock(v === "Cancelled"); }} />
+        <div className="small muted">
+          {kind === "Refunded" ? "The customer gets their money back. A credit note is raised; the invoice number is never reused." : "The sale was entered by mistake or the job didn't happen. A credit note is raised for the record."}
+        </div>
+        {tyres > 0 && (
+          <div className="row" style={{ gap: 10 }}>
+            <Toggle on={restock} onChange={setRestock} label="Put tyres back in stock" />
+            <span className="small">
+              <b>Put the {tyres} tyre{tyres === 1 ? "" : "s"} back in stock</b>
+              <div className="muted">Only if they are unused and can be sold again. Fitted tyres usually can’t.</div>
+            </span>
+          </div>
+        )}
+        <div className="field">
+          <label htmlFor="rv-reason">Reason</label>
+          <input id="rv-reason" className="input" value={reason} onChange={(e) => setReason(e.target.value)} placeholder="e.g. wrong size ordered" />
+        </div>
+        <div className="row" style={{ justifyContent: "flex-end" }}>
+          <button className="btn" onClick={onClose}>Back</button>
+          <button className="btn primary" disabled={!reason.trim()} onClick={() => onConfirm(kind, restock, reason.trim())}>
+            Confirm {kind === "Refunded" ? "refund" : "cancellation"}
+          </button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function BusinessDetails({ onClose }: { onClose: () => void }) {
+  const { db, saveBusiness } = useStore();
+  const { shopName } = useAuth();
+  const toast = useToast();
+  const [f, setF] = useState<Business>(business(db, shopName));
+  const field = (k: keyof Business, label: string, full = false, placeholder = "") => (
+    <div className={`field ${full ? "full" : ""}`}>
+      <label htmlFor={`bd-${k}`}>{label}</label>
+      <input id={`bd-${k}`} className="input" value={f[k]} placeholder={placeholder} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
+    </div>
+  );
+  return (
+    <Modal title="Invoice details" onClose={onClose} wide>
+      <form
+        onSubmit={(e) => {
+          e.preventDefault();
+          saveBusiness({ ...f, id: "business" });
+          toast("Invoice details saved");
+          onClose();
+        }}
+      >
+        <div className="small muted" style={{ marginBottom: 12 }}>These appear on every invoice PDF and invoice email.</div>
+        <div className="form-grid">
+          {field("name", "Business name", true)}
+          {field("address", "Address", true)}
+          {field("phone", "Phone")}
+          {field("email", "Email")}
+          {field("vatNo", "VAT number", false, "GB 123 4567 89")}
+          {field("bankName", "Bank name")}
+          {field("sortCode", "Sort code", false, "00-00-00")}
+          {field("accountNo", "Account number")}
+          {field("terms", "Footer / payment terms", true)}
+        </div>
+        <div className="row" style={{ justifyContent: "flex-end", marginTop: 16 }}>
+          <button type="button" className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn primary">Save details</button>
+        </div>
+      </form>
     </Modal>
   );
 }

@@ -10,7 +10,7 @@ import { Icon } from "@/components/brand";
 import { Badge, Card, CountUp, Empty, PageHead, Segmented, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
-import { Season, Tier, daysUntil, money } from "@/lib/data";
+import { Season, Tier, daysUntil, fmtDate, fmtTime, money } from "@/lib/data";
 
 type Sort = "Size" | "Lowest stock" | "Best margin";
 
@@ -74,7 +74,12 @@ export default function StockPage() {
           <div className="small muted">Ex VAT</div>
         </Card>
         <Card className="kpi">
-          <span className="label">Potential profit on shelf</span>
+          <span className="label">Potential sale value</span>
+          <div className="value" style={{ color: "var(--purple-ink)" }}><CountUp value={retailValue} format={(n) => money(n)} /></div>
+          <div className="small muted">At list prices, ex VAT. Not yet earned</div>
+        </Card>
+        <Card className="kpi">
+          <span className="label">Potential margin on shelf</span>
           <div className="value" style={{ color: "var(--teal-ink)" }}><CountUp value={retailValue - costValue} format={(n) => money(n)} /></div>
           <div className="small muted">If sold at list price</div>
         </Card></>}
@@ -236,6 +241,63 @@ export default function StockPage() {
           </Card>
         </div>
       </div>
+      <Movements />
     </>
+  );
+}
+
+const MOVE_TONE = { Sale: "purple", Purchase: "teal", Refund: "amber", "Cancelled sale": "amber", Adjustment: "grey" } as const;
+
+/* Every change to a stock quantity, newest first, so any number can be traced. */
+function Movements() {
+  const { db } = useStore();
+  const [show, setShow] = useState(15);
+  const [filter, setFilter] = useState<"All" | "In" | "Out">("All");
+  const list = db.movements.filter((m) => (filter === "All" ? true : filter === "In" ? m.qty > 0 : m.qty < 0));
+  return (
+    <Card className="rise" style={{ marginTop: 16 }}>
+      <div className="card-head">
+        <div>
+          <h2>Stock movements</h2>
+          <span className="sub">Every tyre in and out: sales, deliveries, refunds and stock counts.</span>
+        </div>
+        <Segmented value={filter} options={["All", "In", "Out"]} onChange={setFilter} />
+      </div>
+      {list.length === 0 && <Empty icon="stock" title="No movements yet">They appear here as you sell and receive tyres.</Empty>}
+      <div className="scroll">
+        <table className="table">
+          <thead>
+            <tr>
+              <th>When</th>
+              <th>Tyre</th>
+              <th>Why</th>
+              <th>Reference</th>
+              <th className="r">Change</th>
+              <th>By</th>
+            </tr>
+          </thead>
+          <tbody>
+            {list.slice(0, show).map((m) => {
+              const st = db.stock.find((x) => x.id === m.stockId);
+              return (
+                <tr key={m.id}>
+                  <td className="small num">{fmtDate(m.date, { day: "numeric", month: "short" })} {fmtTime(m.time)}</td>
+                  <td className="small"><b>{st?.size}</b> <span className="muted">{st ? `${st.brand} ${st.pattern}` : m.stockId}</span></td>
+                  <td><Badge tone={MOVE_TONE[m.reason]}>{m.reason}</Badge></td>
+                  <td className="small num">{m.ref}</td>
+                  <td className="r num"><b style={{ color: m.qty < 0 ? "var(--red-ink)" : "var(--teal-ink)" }}>{m.qty > 0 ? `+${m.qty}` : m.qty}</b></td>
+                  <td className="small muted">{m.who}</td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      {list.length > show && (
+        <button className="btn sm ghost" style={{ marginTop: 10 }} onClick={() => setShow((n) => n + 30)}>
+          Show more ({list.length - show} older)
+        </button>
+      )}
+    </Card>
   );
 }

@@ -48,31 +48,64 @@ export type StockItem = {
   lastSold: string; // YYYY-MM-DD
 };
 
-export type PayMethod = "Card" | "Cash" | "Account";
+export type PayMethod = "Cash" | "Bank transfer" | "Card";
+export const PAY_METHODS: PayMethod[] = ["Cash", "Bank transfer", "Card"];
+/** "Account" only appears on sales recorded before December 2026. */
+export type SalePay = PayMethod | "Account";
+
+export type SaleStatus = "Completed" | "Refunded" | "Cancelled";
+/** Who did what to a record, and when (ISO time). */
+export type AuditEntry = { at: string; who: string; what: string };
+
 export type Sale = {
   id: string;
-  number: string; // invoice number
+  number: string; // invoice number, unique and sequential
   date: string;
   time: number; // minutes from midnight
   customerId?: string; // undefined = walk-in
   reg?: string;
   lines: QuoteLine[];
-  pay: PayMethod;
+  discount?: number; // percent, carried over from a quote
+  pay: SalePay;
   staff: string;
+  quoteId?: string; // the quote this sale came from
+  status?: SaleStatus; // missing = Completed
+  creditNote?: string; // CN number when refunded or cancelled
+  log?: AuditEntry[];
 };
 
 export type PurchaseLine = { stockId: string; qty: number; cost: number };
 export type Purchase = {
   id: string;
-  supplier: string;
+  supplier: string; // supplier name, kept for older records
+  supplierId?: string;
   ref: string;
   date: string;
   lines: PurchaseLine[];
   source: "Scanned" | "Typed";
+  receivedBy?: string;
 };
+
+export type Supplier = { id: string; name: string; contact: string; phone: string; email: string; accountNo: string; notes: string };
+
+/** One change to a stock quantity. qty is + for stock in, - for stock out. */
+export type MoveReason = "Sale" | "Purchase" | "Refund" | "Cancelled sale" | "Adjustment";
+export type StockMove = { id: string; stockId: string; date: string; time: number; qty: number; reason: MoveReason; ref: string; refId?: string; who: string };
+
+export type Employee = { id: string; name: string; role: string; payType: "Hourly" | "Salary"; rate: number; phone: string; start: string; active: boolean };
+
+export type ExpenseCategory = "Payroll" | "Staff" | "Utilities" | "Premises" | "Transport" | "Operational" | "Marketing" | "Other";
+export const EXPENSE_CATEGORIES: ExpenseCategory[] = ["Payroll", "Staff", "Utilities", "Premises", "Transport", "Operational", "Marketing", "Other"];
+/** Payroll and staff costs are only visible to the super admin. */
+export const PRIVATE_CATEGORIES: ExpenseCategory[] = ["Payroll", "Staff"];
+export type Expense = { id: string; date: string; amount: number; category: ExpenseCategory; description: string; method: PayMethod; employeeId?: string; addedBy: string };
+
+/** Shown on invoices and invoice emails. */
+export type Business = { id: "business"; name: string; address: string; phone: string; email: string; vatNo: string; bankName: string; sortCode: string; accountNo: string; terms: string };
 
 export type Activity = { id: string; who: string; text: string; at: string; icon: string };
 
+/** Names of the demo suppliers. Real suppliers live in db.suppliers. */
 export const SUPPLIERS = ["Midlands Tyre Supply", "Northway Wholesale", "TyreHub Direct"];
 export const STAFF = ["You (owner)", "Ali, fitter", "Dan, fitter", "Jess, front desk"];
 
@@ -94,6 +127,7 @@ export type Quote = {
   lines: QuoteLine[];
   discount: number; // percent
   note: string;
+  saleId?: string; // set once the quote has been turned into a sale
 };
 
 export type BookingStatus = "Booked" | "Arrived" | "In progress" | "Done";
@@ -114,6 +148,11 @@ export type Task = { id: string; text: string; due: "Today" | "Tomorrow" | "This
 
 export type DB = {
   sales: Sale[];
+  movements: StockMove[];
+  suppliers: Supplier[];
+  employees: Employee[];
+  expenses: Expense[];
+  settings: Business[];
   purchases: Purchase[];
   supplierPrices: SupplierPrice[];
   activity: Activity[];
@@ -194,6 +233,50 @@ export function quoteTotals(q: Pick<Quote, "lines" | "discount">) {
 
 export function lineTotals(lines: QuoteLine[]) {
   return quoteTotals({ lines, discount: 0 });
+}
+
+/** Totals for a sale, including any quote discount. */
+export function saleTotals(s: Pick<Sale, "lines" | "discount">) {
+  return quoteTotals({ lines: s.lines, discount: s.discount ?? 0 });
+}
+
+/** Sales that count as revenue (not refunded or cancelled). */
+export function liveSales(sales: Sale[]): Sale[] {
+  return sales.filter((s) => (s.status ?? "Completed") === "Completed");
+}
+
+function maxNumber(values: string[], floor: number): number {
+  return Math.max(floor, ...values.map((v) => Number(v.replace(/\D/g, "")) || 0));
+}
+/** Next invoice number. Invoice numbers are never reused, even after a refund. */
+export function nextInvoiceNumber(sales: Sale[]): string {
+  return `INV-${maxNumber(sales.map((s) => s.number), 2300) + 1}`;
+}
+export function nextCreditNote(sales: Sale[]): string {
+  return `CN-${maxNumber(sales.flatMap((s) => (s.creditNote ? [s.creditNote] : [])), 100) + 1}`;
+}
+
+export function payLabel(p: SalePay): string {
+  return p === "Account" ? "Monthly account" : p;
+}
+
+export const DEFAULT_BUSINESS: Business = { id: "business", name: "Your tyre shop", address: "", phone: "", email: "", vatNo: "", bankName: "", sortCode: "", accountNo: "", terms: "Payment due on receipt. Thank you for your business." };
+
+/** Fill in anything an older copy of the data is missing. */
+export function normalise(d: Partial<DB>): DB {
+  const db: DB = {
+    sales: d.sales ?? [], purchases: d.purchases ?? [], supplierPrices: d.supplierPrices ?? [], activity: d.activity ?? [],
+    customers: d.customers ?? [], vehicles: d.vehicles ?? [], stock: d.stock ?? [], quotes: d.quotes ?? [], bookings: d.bookings ?? [], tasks: d.tasks ?? [],
+    movements: d.movements ?? [], suppliers: d.suppliers ?? [], employees: d.employees ?? [], expenses: d.expenses ?? [], settings: d.settings ?? [],
+  };
+  return db;
+}
+
+/** Suppliers named on purchases but missing from the supplier list. */
+export function missingSuppliers(db: DB): Supplier[] {
+  const have = new Set(db.suppliers.map((s) => s.name));
+  const names = Array.from(new Set(db.purchases.map((p) => p.supplier))).filter((n) => n && !have.has(n));
+  return names.map((name) => ({ id: uid("su"), name, contact: "", phone: "", email: "", accountNo: "", notes: "" }));
 }
 
 /** Minutes past midnight right now. */
@@ -332,20 +415,39 @@ export function seed(): DB {
     const st = s(sid);
     const tl = tyreLine(st, qty);
     if (unitOverride) tl.unit = unitOverride;
-    return { id: "sa" + n, number: `INV-${2300 + n}`, date: daysFromToday(day), time, customerId, reg, lines: [tl, ...extra.map((k) => svc(k, k === "align" || k === "tpms" ? 1 : qty))], pay, staff };
+    return { id: "sa" + n, number: `INV-${2300 + n}`, date: daysFromToday(day), time, customerId, reg, lines: [tl, ...extra.map((k) => svc(k, k === "align" || k === "tpms" ? 1 : qty))], pay, staff, status: "Completed", log: [{ at: `${daysFromToday(day)}T${fmtTime(time)}`, who: staff, what: "Created and completed the sale" }] };
   };
   const sales: Sale[] = [
     sale(1, 0, 8 * 60 + 55, "s3", 1, "Card", "Jess, front desk", undefined, "LR15 KTD"),
-    sale(2, 0, 9 * 60 + 15, "s2", 2, "Account", "Ali, fitter", "c5", "MT70 TAX", undefined, ["fit", "disposal"]),
+    sale(2, 0, 9 * 60 + 15, "s2", 2, "Bank transfer", "Ali, fitter", "c5", "MT70 TAX", undefined, ["fit", "disposal"]),
     sale(3, 0, Math.min(now, 10 * 60 + 5), "s13", 1, "Cash", "Dan, fitter", "c1", "AB21 XYZ", 41, []),
     sale(4, 0, Math.min(now, 10 * 60 + 40), "s12", 2, "Card", "Ali, fitter", "c6", "TH19 GTI", undefined, ["fit", "align"]),
     sale(5, -1, 11 * 60, "s5", 4, "Card", "Dan, fitter", "c3", "JO17 CAR", undefined, ["fit", "disposal"]),
-    sale(6, -1, 14 * 60 + 20, "s8", 2, "Account", "Ali, fitter", "c2", "KP20 FLT", undefined, ["fit", "valve"]),
+    sale(6, -1, 14 * 60 + 20, "s8", 2, "Bank transfer", "Ali, fitter", "c2", "KP20 FLT", undefined, ["fit", "valve"]),
     sale(7, -1, 16 * 60, "s3", 2, "Cash", "Jess, front desk", undefined, "YC66 PLK"),
     sale(8, -2, 10 * 60 + 30, "s10", 4, "Card", "Dan, fitter", "c4", "PP68 KIA", undefined, ["fit", "align"]),
     sale(9, -2, 15 * 60, "s1", 2, "Card", "Ali, fitter", undefined, "FD18 HWE", 79),
-    sale(10, -3, 9 * 60 + 40, "s16", 4, "Account", "Dan, fitter", "c7", "GW72 EVN", undefined, ["fit", "tpms"]),
+    sale(10, -3, 9 * 60 + 40, "s16", 4, "Bank transfer", "Dan, fitter", "c7", "GW72 EVN", undefined, ["fit", "tpms"]),
   ];
+  /* earlier made-up sales so reports have a month of history */
+  const rnd = seeded(7);
+  const picks = ["s2", "s3", "s5", "s8", "s10", "s13", "s1", "s4", "s12", "s16"];
+  const pays: PayMethod[] = ["Card", "Card", "Cash", "Bank transfer"];
+  const fitters = ["Ali, fitter", "Dan, fitter", "Jess, front desk"];
+  const history: Sale[] = [];
+  for (let day = -45; day <= -4; day++) {
+    const n = parseDay(daysFromToday(day)).getDay() === 0 ? 3 : 9;
+    for (let k = 0; k < n; k++) {
+      const c = rnd() < 0.55 ? customers[Math.floor(rnd() * customers.length)] : undefined;
+      const qty = rnd() < 0.5 ? 2 : rnd() < 0.7 ? 4 : 1;
+      history.push(sale(0, day, 9 * 60 + k * 80 + Math.floor(rnd() * 40), picks[Math.floor(rnd() * picks.length)], qty, pays[Math.floor(rnd() * pays.length)], fitters[Math.floor(rnd() * fitters.length)], c?.id, undefined, undefined, rnd() < 0.5 ? ["fit", "disposal"] : ["fit"]));
+    }
+  }
+  history.forEach((h, i) => {
+    h.id = "sh" + i;
+    h.number = `INV-${2301 - history.length + i}`;
+  });
+  sales.push(...history.reverse());
 
   /* ---- supplier invoices ---- */
   const purchases: Purchase[] = [
@@ -370,5 +472,53 @@ export function seed(): DB {
     { id: "a6", who: "Jess, front desk", text: "Opened the shop", at: "08:00", icon: "clock" },
   ];
 
-  return { sales, purchases, supplierPrices, activity, customers, vehicles, stock, quotes, bookings, tasks };
+  const suppliers: Supplier[] = [
+    { id: "su1", name: SUPPLIERS[0], contact: "Trade desk", phone: "0116 496 0100", email: "orders@mts.example", accountNo: "PF-2231", notes: "Next-day delivery if ordered by 4pm." },
+    { id: "su2", name: SUPPLIERS[1], contact: "Gemma", phone: "0115 496 0200", email: "sales@northway.example", accountNo: "NW-0912", notes: "Best on premium brands." },
+    { id: "su3", name: SUPPLIERS[2], contact: "Online orders", phone: "0121 496 0300", email: "help@tyrehub.example", accountNo: "TH-5540", notes: "Twice-daily delivery." },
+  ];
+  purchases.forEach((p) => (p.supplierId = suppliers.find((x) => x.name === p.supplier)?.id));
+
+  /* stock movements behind the demo sales and supplier invoices */
+  const movements: StockMove[] = [];
+  purchases.forEach((p) => p.lines.forEach((l) => movements.push({ id: uid("m"), stockId: l.stockId, date: p.date, time: 8 * 60, qty: l.qty, reason: "Purchase", ref: p.ref, refId: p.id, who: "You (owner)" })));
+  sales.forEach((sa) => sa.lines.forEach((l) => l.stockId && movements.push({ id: uid("m"), stockId: l.stockId, date: sa.date, time: sa.time, qty: -l.qty, reason: "Sale", ref: sa.number, refId: sa.id, who: sa.staff })));
+  movements.sort((a, b) => (a.date === b.date ? b.time - a.time : a.date < b.date ? 1 : -1));
+
+  const employees: Employee[] = [
+    { id: "e1", name: "Ali", role: "Fitter", payType: "Hourly", rate: 13.5, phone: "07700 900111", start: daysFromToday(-900), active: true },
+    { id: "e2", name: "Dan", role: "Fitter", payType: "Hourly", rate: 12.6, phone: "07700 900222", start: daysFromToday(-300), active: true },
+    { id: "e3", name: "Jess", role: "Front desk", payType: "Salary", rate: 24500, phone: "07700 900333", start: daysFromToday(-500), active: true },
+  ];
+  const ex = (n: number, day: number, amount: number, category: ExpenseCategory, description: string, method: PayMethod = "Bank transfer", employeeId?: string): Expense => ({ id: "ex" + n, date: daysFromToday(day), amount, category, description, method, employeeId, addedBy: "You (owner)" });
+  const expenses: Expense[] = [
+    ex(1, -1, 1820, "Payroll", "Weekly wages: Ali", "Bank transfer", "e1"),
+    ex(2, -1, 1510, "Payroll", "Weekly wages: Dan", "Bank transfer", "e2"),
+    ex(3, -3, 2040, "Payroll", "Monthly salary: Jess", "Bank transfer", "e3"),
+    ex(4, -5, 64, "Staff", "Work boots for Dan", "Card", "e2"),
+    ex(5, -2, 412, "Utilities", "Electricity"),
+    ex(6, -10, 2250, "Premises", "Rent"),
+    ex(7, -4, 85, "Transport", "Van fuel", "Card"),
+    ex(8, -6, 39, "Operational", "Software subscriptions", "Card"),
+    ex(9, -8, 150, "Marketing", "Local Facebook ads", "Card"),
+    ex(10, -12, 96, "Utilities", "Water"),
+  ];
+  const settings: Business[] = [{ ...DEFAULT_BUSINESS, name: "Demo Tyres Ltd", address: "Unit 4, Example Trading Estate, Leicester LE1 0XX", phone: "0116 496 0000", email: "hello@demotyres.example", vatNo: "GB 000 0000 00", bankName: "Example Bank", sortCode: "00-00-00", accountNo: "12345678" }];
+
+  return { sales, purchases, supplierPrices, activity, customers, vehicles, stock, quotes, bookings, tasks, movements, suppliers, employees, expenses, settings };
+}
+
+/* ---------- reporting periods ---------- */
+export type Period = "This month" | "Last month" | "Last 30 days" | "This year";
+export const PERIODS: Period[] = ["This month", "Last month", "Last 30 days", "This year"];
+/** First and last day (inclusive, YYYY-MM-DD) of a period. */
+export function periodRange(p: Period): [string, string] {
+  const t = new Date();
+  if (p === "This month") return [isoDay(new Date(t.getFullYear(), t.getMonth(), 1)), isoDay(t)];
+  if (p === "Last month") return [isoDay(new Date(t.getFullYear(), t.getMonth() - 1, 1)), isoDay(new Date(t.getFullYear(), t.getMonth(), 0))];
+  if (p === "This year") return [isoDay(new Date(t.getFullYear(), 0, 1)), isoDay(t)];
+  return [daysFromToday(-29), isoDay(t)];
+}
+export function inRange(day: string, [from, to]: [string, string]): boolean {
+  return day >= from && day <= to;
 }

@@ -7,6 +7,9 @@
 */
 
 import { useEffect, useMemo, useState } from "react";
+import { useRouter } from "next/navigation";
+import { AddCustomer } from "@/components/AddCustomer";
+import { Checkout } from "@/components/Checkout";
 import { Icon } from "@/components/brand";
 import { Badge, Card, CountUp, Empty, PageHead, Plate, Segmented, Toggle, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
@@ -63,6 +66,8 @@ export default function QuotesPage() {
 function Pipeline({ onOpen }: { onOpen: (id: string) => void }) {
   const { db, setQuoteStatus } = useStore();
   const toast = useToast();
+  const router = useRouter();
+  const [converting, setConverting] = useState<Quote | null>(null);
   const [drag, setDrag] = useState<string | null>(null);
   const [over, setOver] = useState<QuoteStatus | null>(null);
   const cust = (id: string) => db.customers.find((c) => c.id === id);
@@ -155,6 +160,31 @@ function Pipeline({ onOpen }: { onOpen: (id: string) => void }) {
                       {v ? <Plate reg={v.reg} /> : <span />}
                       <b className="num">{money(quoteTotals(q).total)}</b>
                     </div>
+                    {q.saleId ? (
+                      <button
+                        className="btn sm"
+                        style={{ width: "100%", marginTop: 10 }}
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          router.push(`/sales?id=${q.saleId}`);
+                        }}
+                      >
+                        <Icon name="check" size={14} /> Invoiced {db.sales.find((x) => x.id === q.saleId)?.number}
+                      </button>
+                    ) : (
+                      q.status !== "Lost" && (
+                        <button
+                          className={`btn sm ${q.status === "Won" ? "primary" : ""}`}
+                          style={{ width: "100%", marginTop: 10 }}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setConverting(q);
+                          }}
+                        >
+                          <Icon name="pound" size={14} /> Convert to sale
+                        </button>
+                      )
+                    )}
                     <select
                       className="input"
                       aria-label="Stage"
@@ -177,16 +207,21 @@ function Pipeline({ onOpen }: { onOpen: (id: string) => void }) {
           );
         })}
       </div>
+      {converting && <Checkout quote={converting} onClose={() => setConverting(null)} onDone={(id) => router.push(`/sales?id=${id}`)} />}
     </>
   );
 }
 
 /* ---------- Quote calculator ---------- */
 function Calculator({ init, onDone }: { init: { id?: string; customer?: string; vehicle?: string; qty?: number }; onDone: () => void }) {
-  const { db, saveQuote } = useStore();
+  const { db, saveQuote, addCustomer } = useStore();
   const { can } = useAuth();
   const toast = useToast();
+  const router = useRouter();
   const existing = init.id ? db.quotes.find((q) => q.id === init.id) : undefined;
+  const [newCustomer, setNewCustomer] = useState(false);
+  const [converting, setConverting] = useState<Quote | null>(null);
+  const invoiced = existing?.saleId ? db.sales.find((x) => x.id === existing.saleId) : undefined;
 
   const firstVehicle = init.vehicle ? db.vehicles.find((v) => v.id === init.vehicle) : undefined;
   const startCustomer = existing?.customerId ?? firstVehicle?.customerId ?? init.customer ?? db.customers[0]?.id ?? "";
@@ -235,10 +270,10 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
 
   const message = `Hi ${c?.type === "Business" ? "there" : c?.name.split(" ")[0] ?? "there"}, here is your quote ${number} for ${vehicle?.reg ?? "your vehicle"}: ${qty} × ${tyre ? `${tyre.brand} ${tyre.pattern}` : "tyres"} (${size})${services.fit ? ", fitted and balanced" : ""}${services.align ? ", plus wheel alignment" : ""}. Total ${money(t.total, 2)} including VAT. We can fit them this week. Reply YES and we'll book you in.`;
 
-  function save(status: QuoteStatus) {
-    if (!customerId || !vehicleId || !tyre) {
-      toast("Pick a customer, vehicle and tyre first", "alert");
-      return;
+  function build(status: QuoteStatus): Quote | null {
+    if (!customerId || !tyre) {
+      toast("Pick a customer and a tyre first", "alert");
+      return null;
     }
     const q: Quote = {
       id: existing?.id ?? uid("q"),
@@ -250,7 +285,14 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
       lines: lines.map((l) => ({ ...l, id: uid("l") })),
       discount,
       note,
+      saleId: existing?.saleId,
     };
+    return q;
+  }
+
+  function save(status: QuoteStatus) {
+    const q = build(status);
+    if (!q) return;
     saveQuote(q);
     toast(status === "Sent" ? `${number} marked as sent (demo, nothing sent)` : `${number} saved`, status === "Sent" ? "send" : "check");
     onDone();
@@ -263,7 +305,12 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
           <Step n={1} title="Customer and vehicle" />
           <div className="form-grid">
             <div className="field">
-              <label htmlFor="qc">Customer</label>
+              <label htmlFor="qc" className="row" style={{ justifyContent: "space-between" }}>
+                <span>Customer</span>
+                <button type="button" className="btn sm ghost" style={{ height: 24, padding: "0 8px" }} onClick={() => setNewCustomer(true)}>
+                  <Icon name="plus" size={13} /> New customer
+                </button>
+              </label>
               <select
                 id="qc"
                 className="input"
@@ -275,8 +322,9 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
                   if (v) setSize(v.tyreSize);
                 }}
               >
-                {db.customers.map((x) => (
-                  <option key={x.id} value={x.id}>{x.name}</option>
+                {db.customers.length === 0 && <option value="">No customers yet</option>}
+                {[...db.customers].sort((a, b) => a.name.localeCompare(b.name)).map((x) => (
+                  <option key={x.id} value={x.id}>{x.name}{x.phone ? ` · ${x.phone}` : ""}</option>
                 ))}
               </select>
             </div>
@@ -294,11 +342,19 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
               >
                 {vehiclesFor.length === 0 && <option value="">No vehicles on file</option>}
                 {vehiclesFor.map((v) => (
-                  <option key={v.id} value={v.id}>{v.reg} · {v.make} {v.model}</option>
+                  <option key={v.id} value={v.id}>{[v.reg, `${v.make} ${v.model}`.trim()].filter(Boolean).join(" · ")}</option>
                 ))}
               </select>
             </div>
           </div>
+          {c && (
+            <div className="row wrap small muted" style={{ marginTop: 12, gap: 14 }}>
+              <span className="row" style={{ gap: 5 }}><Icon name="user" size={14} /> {c.type}</span>
+              {c.phone && <span className="row" style={{ gap: 5 }}><Icon name="phone" size={14} /> {c.phone}</span>}
+              {c.email && <span className="row" style={{ gap: 5 }}><Icon name="mail" size={14} /> {c.email}</span>}
+              {c.town && <span className="row" style={{ gap: 5 }}><Icon name="pin" size={14} /> {c.town}</span>}
+            </div>
+          )}
           {vehicle && (
             <div className="row wrap" style={{ marginTop: 12, gap: 10 }}>
               <Plate reg={vehicle.reg} />
@@ -407,14 +463,37 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
             <i key={Math.round(t.marginPct)} style={{ width: `${Math.max(0, Math.min(100, t.marginPct))}%`, background: t.marginPct < 20 ? "var(--red)" : "linear-gradient(90deg,var(--teal),var(--purple))" }} />
           </div>
           </>}
-          <div className="row wrap" style={{ marginTop: 18 }}>
-            <button className="btn" onClick={() => save(existing?.status ?? "Draft")}>
-              Save
-            </button>
-            <button className="btn primary" style={{ flex: 1 }} onClick={() => save("Sent")}>
-              <Icon name="send" size={15} /> Approve and mark sent
-            </button>
-          </div>
+          {invoiced ? (
+            <div className="row wrap" style={{ marginTop: 18 }}>
+              <div className="small" style={{ flex: 1, padding: 10, borderRadius: 10, background: "var(--teal-soft)", color: "var(--teal-ink)", fontWeight: 600 }}>
+                Sold: invoice {invoiced.number}
+              </div>
+              <button className="btn" onClick={() => router.push(`/sales?id=${invoiced.id}`)}>Open invoice</button>
+            </div>
+          ) : (
+            <>
+              <div className="row wrap" style={{ marginTop: 18 }}>
+                <button className="btn" onClick={() => save(existing?.status ?? "Draft")}>
+                  Save
+                </button>
+                <button className="btn primary" style={{ flex: 1 }} onClick={() => save("Sent")}>
+                  <Icon name="send" size={15} /> Approve and mark sent
+                </button>
+              </div>
+              <button
+                className="btn"
+                style={{ width: "100%", marginTop: 8 }}
+                onClick={() => {
+                  const q = build(existing?.status ?? "Draft");
+                  if (!q) return;
+                  saveQuote(q);
+                  setConverting(q);
+                }}
+              >
+                <Icon name="pound" size={15} /> Customer accepted: convert to sale
+              </button>
+            </>
+          )}
         </Card>
 
         <Card className="ai rise">
@@ -448,6 +527,20 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
           </div>
         )}
       </div>
+      {newCustomer && (
+        <AddCustomer
+          onClose={() => setNewCustomer(false)}
+          onSave={(cust, v) => {
+            addCustomer(cust, v);
+            setCustomerId(cust.id);
+            setVehicleId(v?.id ?? "");
+            if (v?.tyreSize) setSize(v.tyreSize);
+            setNewCustomer(false);
+            toast(`${cust.name} added and picked for this quote`);
+          }}
+        />
+      )}
+      {converting && <Checkout quote={converting} onClose={() => setConverting(null)} onDone={(id) => router.push(`/sales?id=${id}`)} />}
     </div>
   );
 }

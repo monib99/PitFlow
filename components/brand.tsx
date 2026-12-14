@@ -60,6 +60,10 @@ const PATHS: Record<string, React.ReactNode> = {
   filter: <path d="M3 5h18l-7 8v6l-4 2v-8z" />,
   user: (<><circle cx="12" cy="8" r="4" /><path d="M4 21c0-4.4 3.6-8 8-8s8 3.6 8 8" /></>),
   building: (<><rect x="4" y="3" width="16" height="18" rx="1.5" /><path d="M9 7h1M14 7h1M9 11h1M14 11h1M9 15h1M14 15h1M10 21v-3h4v3" /></>),
+  truck: (<><path d="M2 6h12v10H2zM14 10h4l4 4v2h-8z" /><circle cx="6.5" cy="17.5" r="1.8" /><circle cx="17.5" cy="17.5" r="1.8" /></>),
+  wallet: (<><path d="M3 7a2 2 0 0 1 2-2h13v4" /><path d="M3 7v11a2 2 0 0 0 2 2h15V9H5a2 2 0 0 1-2-2z" /><circle cx="16" cy="14.5" r="1.3" /></>),
+  download: <path d="M12 3v12M7 10l5 5 5-5M4 21h16" />,
+  report: (<><path d="M4 20V10M10 20V4M16 20v-7M22 20H2" /></>),
   logout: <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9" />,
 };
 

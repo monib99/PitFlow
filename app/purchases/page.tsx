@@ -15,8 +15,9 @@ import { useAuth } from "@/lib/auth";
 import { Empty } from "@/components/ui";
 import { useQuery } from "@/lib/query";
 import { Purchase, PurchaseLine, SUPPLIERS, daysFromToday, daysUntil, fmtDate, money, uid } from "@/lib/data";
+import { fileName, purchasePdf, savePdf } from "@/lib/pdf";
 
-type Draft = { supplier: string; ref: string; date: string; lines: PurchaseLine[]; source: "Scanned" | "Typed" };
+type Draft = { supplier: string; supplierId?: string; ref: string; date: string; lines: PurchaseLine[]; source: "Scanned" | "Typed" };
 
 export default function PurchasesPage() {
   const { can } = useAuth();
@@ -26,6 +27,7 @@ export default function PurchasesPage() {
 
 function Purchases() {
   const { db, addPurchase } = useStore();
+  const { shopName } = useAuth();
   const toast = useToast();
   const query = useQuery();
   const [stage, setStage] = useState<"idle" | "reading" | "review">("idle");
@@ -40,7 +42,8 @@ function Purchases() {
     const low = db.stock.filter((s) => s.qty <= s.reorderAt).slice(0, 3);
     const pick = low.length ? low : db.stock.slice(0, 2);
     return {
-      supplier: SUPPLIERS[0],
+      supplier: db.suppliers[0]?.name ?? SUPPLIERS[0],
+      supplierId: db.suppliers[0]?.id,
       ref: source === "Scanned" ? `MTS-${88413 + db.purchases.length}` : "",
       date: daysFromToday(0),
       source,
@@ -168,7 +171,13 @@ function Purchases() {
                 setDraft={setDraft}
                 onCancel={() => { setStage("idle"); setDraft(null); setImage(null); }}
                 onApprove={() => {
-                  const p: Purchase = { id: uid("p"), ...draft, ref: draft.ref || `Manual-${db.purchases.length + 1}` };
+                  const ref = draft.ref.trim() || `Manual-${db.purchases.length + 1}`;
+                  const dupe = db.purchases.find((x) => x.supplier === draft.supplier && x.ref.toLowerCase() === ref.toLowerCase());
+                  if (dupe) {
+                    toast(`${ref} from ${draft.supplier} is already booked in. Stock was not added twice.`, "alert");
+                    return;
+                  }
+                  const p: Purchase = { id: uid("p"), ...draft, ref };
                   addPurchase(p);
                   toast(`Approved: ${draft.lines.reduce((a, l) => a + l.qty, 0)} tyres added to stock`, "stock");
                   setStage("idle");
@@ -196,6 +205,20 @@ function Purchases() {
                   </div>
                 </div>
                 <b className="num">{money(total(p), 2)}</b>
+                <button
+                  className="btn sm icon"
+                  aria-label={`Download ${p.ref} as PDF`}
+                  title="Download PDF"
+                  onClick={async () => {
+                    try {
+                      savePdf(await purchasePdf(p, db, shopName), fileName("Purchase", p.ref));
+                    } catch {
+                      toast("Could not make the PDF", "alert");
+                    }
+                  }}
+                >
+                  <Icon name="download" size={15} />
+                </button>
               </div>
             ))}
           </Card>
@@ -268,9 +291,18 @@ function Review({ draft, setDraft, onCancel, onApprove }: { draft: Draft; setDra
       <div className="form-grid" style={{ marginBottom: 12 }}>
         <div className="field">
           <label htmlFor="ps">Supplier</label>
-          <select id="ps" className="input" value={draft.supplier} onChange={(e) => setDraft({ ...draft, supplier: e.target.value })}>
-            {SUPPLIERS.map((s) => (
-              <option key={s}>{s}</option>
+          <select
+            id="ps"
+            className="input"
+            value={draft.supplierId ?? ""}
+            onChange={(e) => {
+              const su = db.suppliers.find((x) => x.id === e.target.value);
+              if (su) setDraft({ ...draft, supplier: su.name, supplierId: su.id });
+            }}
+          >
+            {!draft.supplierId && <option value="">{draft.supplier || "Pick a supplier"}</option>}
+            {db.suppliers.map((s) => (
+              <option key={s.id} value={s.id}>{s.name}</option>
             ))}
           </select>
         </div>

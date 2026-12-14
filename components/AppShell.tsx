@@ -78,14 +78,15 @@ function Frame({ children }: { children: React.ReactNode }) {
 
   const nav: NavItem[] = [
     { label: "Dashboard", icon: "dashboard", href: "/" },
-    { label: "Sales", icon: "pound", href: "/sales", count: db.sales.filter((x) => x.date === today).length || undefined },
-    ...(can.purchases ? [{ label: "Purchases", icon: "scan", href: "/purchases" }] : []),
-    { label: "Stock", icon: "stock", href: "/stock", count: low || undefined },
-    { label: "Quotes", icon: "quote", href: "/quotes", count: openQuotes },
     { label: "Customers", icon: "customers", href: "/customers", count: db.customers.length },
     { label: "Vehicles", icon: "car", href: "/vehicles", count: db.vehicles.length },
     { label: "Bookings", icon: "calendar", href: "/bookings", count: todayBookings || undefined },
-    ...(can.team ? [{ label: "Team", icon: "customers", href: "/team" }] : []),
+    { label: "Quotes", icon: "quote", href: "/quotes", count: openQuotes },
+    { label: "Sales", icon: "pound", href: "/sales", count: db.sales.filter((x) => x.date === today).length || undefined },
+    { label: "Stock", icon: "stock", href: "/stock", count: low || undefined },
+    ...(can.purchases ? [{ label: "Suppliers", icon: "truck", href: "/suppliers" }, { label: "Purchases", icon: "scan", href: "/purchases" }] : []),
+    ...(can.expenses ? [{ label: "Team & Pay", icon: "wallet", href: "/team" }] : []),
+    ...(can.reports ? [{ label: "Reports", icon: "report", href: "/reports" }] : []),
   ];
 
   const alerts = useMemo(() => {

@@ -27,6 +27,8 @@ await build({
     "@": root,
   },
   define: { "process.env.NODE_ENV": '"production"', "process.env.NEXT_PUBLIC_PF_DEMO": '"1"' },
+  // jsPDF only needs these for HTML rendering, which PitFlow does not use
+  external: ["html2canvas", "dompurify", "canvg"],
   logLevel: "warning",
 });
 

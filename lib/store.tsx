@@ -9,12 +9,12 @@
 */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { DB, Booking, Customer, Purchase, Quote, QuoteStatus, Sale, Vehicle, fmtTime, nowMinutes, seed, uid } from "./data";
+import { DB, Booking, Business, Customer, Employee, Expense, Purchase, Quote, QuoteStatus, Sale, StockMove, Supplier, Vehicle, daysFromToday, fmtTime, missingSuppliers, nextCreditNote, normalise, nowMinutes, seed, uid } from "./data";
 import { DEMO_MODE, supabase } from "./supabase";
 import { useAuth } from "./auth";
 
-const KEY = "pitflow-demo-v2";
-const KINDS = ["customers", "vehicles", "stock", "quotes", "bookings", "tasks", "sales", "purchases", "supplierPrices", "activity"] as const;
+const KEY = "pitflow-demo-v3";
+const KINDS = ["customers", "vehicles", "stock", "quotes", "bookings", "tasks", "sales", "purchases", "supplierPrices", "activity", "movements", "suppliers", "employees", "expenses", "settings"] as const;
 type Kind = (typeof KINDS)[number];
 
 export type SyncState = "saved" | "saving" | "error";
@@ -27,10 +27,19 @@ type Store = {
   saveQuote: (q: Quote) => void;
   setQuoteStatus: (id: string, status: QuoteStatus) => void;
   adjustStock: (id: string, delta: number) => void;
+  /** Saves a completed sale, its invoice and the stock it used. Does nothing if this sale or quote was already processed. */
+  completeSale: (s: Sale) => void;
+  /** Refund or cancel a sale once. restock puts the tyres back on the shelf. */
+  reverseSale: (id: string, status: "Refunded" | "Cancelled", restock: boolean, reason: string) => void;
+  logSale: (id: string, what: string) => void;
+  saveSupplier: (s: Supplier) => void;
+  saveEmployee: (e: Employee) => void;
+  addExpense: (e: Expense) => void;
+  deleteExpense: (id: string) => void;
+  saveBusiness: (b: Business) => void;
   addBooking: (b: Booking) => void;
   updateBooking: (id: string, patch: Partial<Booking>) => void;
   toggleTask: (id: string) => void;
-  addSale: (s: Sale) => void;
   addPurchase: (p: Purchase) => void;
   reset: () => void;
 };
@@ -44,7 +53,7 @@ export function useStore(): Store {
 }
 
 function empty(): DB {
-  return { sales: [], purchases: [], supplierPrices: [], activity: [], customers: [], vehicles: [], stock: [], quotes: [], bookings: [], tasks: [] };
+  return normalise({});
 }
 
 function rowId(kind: Kind, r: unknown): string {
@@ -67,10 +76,12 @@ async function loadRemote(shopId: string, canSeed: boolean): Promise<DB> {
     return db;
   }
   const db = empty();
-  for (const r of data) (db[r.kind as Kind] as unknown[]).push(r.data);
+  for (const r of data) (db[r.kind as Kind] as unknown[] | undefined)?.push(r.data);
   // newest first where the app expects it
   db.sales.sort((a, b) => (a.date === b.date ? b.time - a.time : a.date < b.date ? 1 : -1));
   db.purchases.sort((a, b) => (a.date < b.date ? 1 : -1));
+  db.movements.sort((a, b) => (a.date === b.date ? b.time - a.time : a.date < b.date ? 1 : -1));
+  db.expenses.sort((a, b) => (a.date < b.date ? 1 : -1));
   return db;
 }
 
@@ -88,7 +99,7 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
       let initial: DB | null = null;
       try {
         const raw = localStorage.getItem(KEY);
-        if (raw) initial = JSON.parse(raw) as DB;
+        if (raw) initial = normalise(JSON.parse(raw) as Partial<DB>);
       } catch {
         initial = null;
       }
@@ -97,8 +108,11 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
     }
     if (!profile.shop_id) return;
     loadRemote(profile.shop_id, profile.role === "superadmin")
-      .then((d) => {
-        synced.current = d;
+      .then((loaded) => {
+        // older shops have suppliers only as names on purchases: add them to the list and save them
+        const extra = missingSuppliers(loaded);
+        const d = extra.length ? { ...loaded, suppliers: [...loaded.suppliers, ...extra] } : loaded;
+        synced.current = extra.length ? { ...d, suppliers: loaded.suppliers } : d;
         setDb(d);
       })
       .catch((e) => setFailed(e?.message ?? "Could not load your shop data"));
@@ -170,24 +184,75 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
       saveQuote: (q) =>
         update((d) => ({ ...d, quotes: d.quotes.some((x) => x.id === q.id) ? d.quotes.map((x) => (x.id === q.id ? q : x)) : [q, ...d.quotes] })),
       setQuoteStatus: (id, status) => update((d) => ({ ...d, quotes: d.quotes.map((q) => (q.id === id ? { ...q, status } : q)) })),
-      adjustStock: (id, delta) => update((d) => ({ ...d, stock: d.stock.map((s) => (s.id === id ? { ...s, qty: Math.max(0, s.qty + delta) } : s)) })),
+      adjustStock: (id, delta) =>
+        update((d) => {
+          const st = d.stock.find((s) => s.id === id);
+          if (!st) return d;
+          const qty = Math.max(0, st.qty + delta);
+          if (qty === st.qty) return d;
+          const move: StockMove = { id: uid("m"), stockId: id, date: daysFromToday(0), time: nowMinutes(), qty: qty - st.qty, reason: "Adjustment", ref: "Stock count", who };
+          return { ...d, stock: d.stock.map((s) => (s.id === id ? { ...s, qty } : s)), movements: [move, ...d.movements] };
+        }),
       addBooking: (b) => update((d) => ({ ...d, bookings: [...d.bookings, b] })),
       updateBooking: (id, patch) => update((d) => ({ ...d, bookings: d.bookings.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
       toggleTask: (id) => update((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) })),
-      addSale: (sale) =>
-        update((d) => ({
-          ...d,
-          sales: [sale, ...d.sales],
-          stock: d.stock.map((st) => {
-            const used = sale.lines.filter((l) => l.stockId === st.id).reduce((n, l) => n + l.qty, 0);
-            return used ? { ...st, qty: Math.max(0, st.qty - used), lastSold: sale.date } : st;
-          }),
-          activity: [{ id: uid("a"), who: sale.staff, text: `Invoice ${sale.number} raised`, at: fmtTime(nowMinutes()), icon: "pound" }, ...d.activity],
-        })),
+      completeSale: (sale) =>
+        update((d) => {
+          // never process the same sale or quote twice
+          if (d.sales.some((x) => x.id === sale.id || x.number === sale.number)) return d;
+          if (sale.quoteId && d.sales.some((x) => x.quoteId === sale.quoteId && (x.status ?? "Completed") === "Completed")) return d;
+          const at = new Date().toISOString();
+          const done: Sale = { ...sale, status: "Completed", log: [...(sale.log ?? []), { at, who, what: sale.quoteId ? "Converted the quote into a sale" : "Created and completed the sale" }] };
+          const moves: StockMove[] = done.lines
+            .filter((l) => l.stockId)
+            .map((l) => ({ id: uid("m"), stockId: l.stockId!, date: done.date, time: done.time, qty: -l.qty, reason: "Sale", ref: done.number, refId: done.id, who }));
+          return {
+            ...d,
+            sales: [done, ...d.sales],
+            quotes: done.quoteId ? d.quotes.map((q) => (q.id === done.quoteId ? { ...q, status: "Won", saleId: done.id } : q)) : d.quotes,
+            movements: [...moves, ...d.movements],
+            stock: d.stock.map((st) => {
+              const used = done.lines.filter((l) => l.stockId === st.id).reduce((n, l) => n + l.qty, 0);
+              return used ? { ...st, qty: Math.max(0, st.qty - used), lastSold: done.date } : st;
+            }),
+            activity: [{ id: uid("a"), who: done.staff, text: `Invoice ${done.number} raised (${done.pay.toLowerCase()})`, at: fmtTime(nowMinutes()), icon: "pound" }, ...d.activity],
+          };
+        }),
+      reverseSale: (id, status, restock, reason) =>
+        update((d) => {
+          const sale = d.sales.find((x) => x.id === id);
+          if (!sale || (sale.status ?? "Completed") !== "Completed") return d; // already reversed
+          const creditNote = nextCreditNote(d.sales);
+          const time = nowMinutes();
+          const moves: StockMove[] = restock
+            ? sale.lines.filter((l) => l.stockId).map((l) => ({ id: uid("m"), stockId: l.stockId!, date: daysFromToday(0), time, qty: l.qty, reason: status === "Refunded" ? "Refund" : "Cancelled sale", ref: creditNote, refId: sale.id, who }))
+            : [];
+          const what = `${status === "Refunded" ? "Refunded" : "Cancelled"} the sale (${creditNote})${restock ? ", tyres back in stock" : ", tyres not restocked"}${reason ? `: ${reason}` : ""}`;
+          return {
+            ...d,
+            sales: d.sales.map((x) => (x.id === id ? { ...x, status, creditNote, log: [...(x.log ?? []), { at: new Date().toISOString(), who, what }] } : x)),
+            quotes: sale.quoteId ? d.quotes.map((q) => (q.id === sale.quoteId ? { ...q, saleId: undefined } : q)) : d.quotes,
+            movements: [...moves, ...d.movements],
+            stock: restock
+              ? d.stock.map((st) => {
+                  const back = sale.lines.filter((l) => l.stockId === st.id).reduce((n, l) => n + l.qty, 0);
+                  return back ? { ...st, qty: st.qty + back } : st;
+                })
+              : d.stock,
+            activity: [{ id: uid("a"), who, text: `${sale.number} ${status.toLowerCase()} (${creditNote})`, at: fmtTime(time), icon: "alert" }, ...d.activity],
+          };
+        }),
+      logSale: (id, what) => update((d) => ({ ...d, sales: d.sales.map((x) => (x.id === id ? { ...x, log: [...(x.log ?? []), { at: new Date().toISOString(), who, what }] } : x)) })),
+      saveSupplier: (su) => update((d) => ({ ...d, suppliers: d.suppliers.some((x) => x.id === su.id) ? d.suppliers.map((x) => (x.id === su.id ? su : x)) : [...d.suppliers, su] })),
+      saveEmployee: (e) => update((d) => ({ ...d, employees: d.employees.some((x) => x.id === e.id) ? d.employees.map((x) => (x.id === e.id ? e : x)) : [...d.employees, e] })),
+      addExpense: (e) => update((d) => ({ ...d, expenses: [e, ...d.expenses] })),
+      deleteExpense: (id) => update((d) => ({ ...d, expenses: d.expenses.filter((x) => x.id !== id) })),
+      saveBusiness: (b) => update((d) => ({ ...d, settings: [b, ...d.settings.filter((x) => x.id !== b.id)] })),
       addPurchase: (pu) =>
         update((d) => ({
           ...d,
-          purchases: [pu, ...d.purchases],
+          purchases: [{ ...pu, receivedBy: who }, ...d.purchases],
+          movements: [...pu.lines.map((l): StockMove => ({ id: uid("m"), stockId: l.stockId, date: pu.date, time: nowMinutes(), qty: l.qty, reason: "Purchase", ref: pu.ref, refId: pu.id, who })), ...d.movements],
           stock: d.stock.map((st) => {
             const ls = pu.lines.filter((l) => l.stockId === st.id);
             if (!ls.length) return st;

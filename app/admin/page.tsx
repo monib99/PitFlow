@@ -15,8 +15,8 @@ import { Partners } from "@/components/Partners";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 
-type Shop = { id: string; name: string; created_at: string; people: number; owners: (string | null)[]; waiting: string[] };
-type Created = { shop: { name: string }; invite: { email: string; accepted_at: string | null } };
+type Shop = { id: string; name: string; created_at: string; people: number; owners: (string | null)[]; waiting: { email: string; token: string }[] };
+type Created = { shop: { name: string }; invite: { email: string; token: string } };
 
 async function callCreateShop<T>(options: { method: "GET" } | { method: "POST"; body: { shopName: string; ownerEmail: string } }): Promise<T> {
   const { data, error } = await supabase().functions.invoke("create-shop", options);
@@ -97,13 +97,14 @@ function Shops() {
               <div style={{ flex: 1, minWidth: 200 }}>
                 <b>{s.name}</b>
                 <div className="small muted" style={{ overflowWrap: "anywhere" }}>
-                  {[...s.owners, ...s.waiting].join(", ") || "No owner"}
+                  {[...s.owners, ...s.waiting.map((w) => w.email)].join(", ") || "No owner"}
                 </div>
                 <div className="small muted">
                   Created {new Date(s.created_at).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" })} · {s.people} {s.people === 1 ? "person" : "people"}
                 </div>
               </div>
               {s.owners.length > 0 ? <Badge tone="teal">Owner joined</Badge> : s.waiting.length > 0 ? <Badge tone="amber">Waiting for owner</Badge> : <Badge>No owner</Badge>}
+              {s.waiting.map((w) => <CopyLink key={w.token} token={w.token} email={w.email} />)}
             </div>
           ))}
         </Card>
@@ -126,14 +127,10 @@ function Shops() {
           </form>
           {created && (
             <div role="status" className="small" style={{ marginTop: 14, paddingTop: 14, borderTop: "1px solid var(--border)", lineHeight: 1.6 }}>
-              {created.invite.accepted_at ? (
-                <><b>{created.shop.name}</b> is ready. {created.invite.email} already had an account and now runs it.</>
-              ) : (
-                <>
-                  <b>{created.shop.name}</b> is ready. PitFlow doesn&apos;t send an email, so send the owner this link and ask them to create an account with <b>{created.invite.email}</b>.
-                  <CopyLink />
-                </>
-              )}
+              <p style={{ margin: "0 0 10px" }}>
+                <b>{created.shop.name}</b> is ready. Send this private link to <b>{created.invite.email}</b>. They open it, choose their own password and they&apos;re in. It works once.
+              </p>
+              <CopyLink token={created.invite.token} email={created.invite.email} />
             </div>
           )}
         </Card>

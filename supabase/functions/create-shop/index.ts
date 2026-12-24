@@ -1,6 +1,6 @@
 /*
   PitFlow: create-shop. Only for platform admins (table platform_admins).
-    GET   the shops that exist, with their owner's status
+    GET   the shops that exist, with their owner's status and private link while waiting
     POST  { shopName, ownerEmail }: creates a shop and its owner's invitation together
   The secret key is read from this function's environment and never leaves it.
 */
@@ -49,7 +49,7 @@ Deno.serve(async (req) => {
   if (req.method === "GET") {
     const { data, error } = await admin
       .from("shops")
-      .select("id, name, created_at, profiles(email, role), invites(email, role, accepted_at)")
+      .select("id, name, created_at, profiles(email, role), invites(email, role, accepted_at, token)")
       .order("created_at", { ascending: false });
     if (error) {
       console.error("listing shops failed", error);
@@ -61,7 +61,7 @@ Deno.serve(async (req) => {
       created_at: s.created_at,
       people: s.profiles.filter((p) => p.role !== "pending").length,
       owners: s.profiles.filter((p) => p.role === "superadmin").map((p) => p.email),
-      waiting: s.invites.filter((i) => i.role === "superadmin" && !i.accepted_at).map((i) => i.email),
+      waiting: s.invites.filter((i) => i.role === "superadmin" && !i.accepted_at).map((i) => ({ email: i.email, token: i.token })),
     }));
     return reply(200, { shops });
   }

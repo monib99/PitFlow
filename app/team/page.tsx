@@ -2,8 +2,8 @@
 
 /*
   PitFlow: Team and roles (opens at /team). Super admin only.
-  The super admin invites someone by email and role. That person creates their own
-  account (with their own password) using that email and joins this shop.
+  The super admin invites someone by email and role, and sends them their private link.
+  They open it, choose their own password and join this shop.
 */
 
 import { useCallback, useEffect, useState } from "react";
@@ -49,9 +49,9 @@ const DEMO_TEAM: Profile[] = [
   { id: "4", shop_id: "demo", email: "new.starter@example.com", full_name: "New Starter", role: "pending" },
 ];
 
-type Invite = { id: string; email: string; role: Role; created_at: string };
+type Invite = { id: string; email: string; role: Role; created_at: string; token: string };
 
-const DEMO_INVITES: Invite[] = [{ id: "i1", email: "fitter@example.com", role: "staff", created_at: "2026-12-20T09:00:00Z" }];
+const DEMO_INVITES: Invite[] = [{ id: "i1", email: "fitter@example.com", role: "staff", created_at: "2026-12-20T09:00:00Z", token: "demo" }];
 
 function Logins() {
   const { profile, can } = useAuth();
@@ -67,7 +67,7 @@ function Logins() {
     // the shop filter matters: a person can always read their own profile too
     const [people, waiting] = await Promise.all([
       supabase().from("profiles").select("id, shop_id, email, full_name, role").eq("shop_id", profile.shop_id).order("created_at"),
-      supabase().from("invites").select("id, email, role, created_at").is("accepted_at", null).order("created_at"),
+      supabase().from("invites").select("id, email, role, created_at, token").is("accepted_at", null).order("created_at"),
     ]);
     const error = people.error ?? waiting.error;
     if (error) toast(error.message, "alert");
@@ -98,7 +98,7 @@ function Logins() {
     if (team?.some((p) => p.email?.toLowerCase() === address)) return toast(`${address} is already on your team`, "alert");
     if (invites.some((i) => i.email === address)) return toast(`${address} already has an invitation`, "alert");
     if (DEMO_MODE) {
-      setInvites((l) => [...l, { id: address, email: address, role, created_at: new Date().toISOString() }]);
+      setInvites((l) => [...l, { id: address, email: address, role, created_at: new Date().toISOString(), token: "demo" }]);
       setEmail("");
       return toast(`${address} invited (demo)`);
     }
@@ -165,6 +165,7 @@ function Logins() {
                     <div className="small muted">Invited {fmtDate(i.created_at.slice(0, 10))}</div>
                   </div>
                   <Badge tone={TONE[i.role]}>{ROLE_LABEL[i.role]}</Badge>
+                  <CopyLink token={i.token} email={i.email} />
                   <button className="btn sm" onClick={() => cancelInvite(i)} aria-label={`Cancel invitation for ${i.email}`}>Cancel</button>
                 </div>
               ))}
@@ -217,9 +218,8 @@ function Logins() {
               </button>
             </form>
             <p className="small muted" style={{ margin: "12px 0 0", lineHeight: 1.6 }}>
-              PitFlow doesn&apos;t send an email. Send them the link and ask them to create an account with the address you invited.
+              PitFlow doesn&apos;t send an email. After inviting someone, copy their private link and send it to them. It works once, and only for them.
             </p>
-            <CopyLink />
           </Card>
           <Card className="rise">
             <h2 style={{ fontSize: 16, marginBottom: 6 }}>What each role can do</h2>

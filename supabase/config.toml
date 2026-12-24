@@ -3,3 +3,7 @@ project_id = "uymzebtopofgjotmelko"
 # create-shop checks the caller itself (signed in, and in platform_admins).
 [functions.create-shop]
 verify_jwt = false
+
+# join-shop is for people without an account yet; the invitation's private link is what lets them in.
+[functions.join-shop]
+verify_jwt = false

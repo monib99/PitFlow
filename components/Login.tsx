@@ -2,11 +2,12 @@
 
 /* Sign-in and sign-up screens. Everyone chooses their own password; Claude never sees it. */
 
+import Link from "next/link";
 import { useState } from "react";
 import { Icon, TyreLogo } from "./brand";
 import { Segmented } from "./ui";
 import { supabase } from "@/lib/supabase";
-import { Profile, ROLE_LABEL } from "@/lib/auth";
+import { Profile } from "@/lib/auth";
 
 function here() {
   return typeof window === "undefined" ? undefined : window.location.origin + window.location.pathname;
@@ -86,7 +87,7 @@ export function Login() {
     <Frame>
       <h2 style={{ fontSize: 26 }}>{mode === "Sign in" ? "Welcome back" : "Create your account"}</h2>
       <p className="muted" style={{ margin: "6px 0 18px" }}>
-        {mode === "Sign in" ? "Sign in to your shop." : "Your shop's super admin approves new accounts."}
+        {mode === "Sign in" ? "Sign in to your shop." : "Use the email address your shop invited, so PitFlow knows which shop is yours."}
       </p>
       <Segmented value={mode} options={["Sign in", "Create account"]} onChange={(m) => { setMode(m); setMsg(null); }} />
       <form onSubmit={submit} className="grid" style={{ gap: 12, marginTop: 18 }}>
@@ -121,7 +122,7 @@ export function Login() {
   );
 }
 
-export function Pending({ profile, onSignOut }: { profile: Profile; onSignOut: () => void }) {
+export function Pending({ profile, platformAdmin, onSignOut }: { profile: Profile; platformAdmin: boolean; onSignOut: () => void }) {
   return (
     <Frame>
       <div className="empty" style={{ textAlign: "left", padding: 0 }}>
@@ -131,7 +132,9 @@ export function Pending({ profile, onSignOut }: { profile: Profile; onSignOut: (
       </div>
       <h2 style={{ fontSize: 26 }}>Almost there</h2>
       <p className="muted" style={{ margin: "8px 0 18px", lineHeight: 1.6 }}>
-        You are signed in as <b style={{ color: "var(--ink)" }}>{profile.email}</b>. Your account is <b style={{ color: "var(--ink)" }}>{ROLE_LABEL[profile.role].toLowerCase()}</b>. Ask your shop&apos;s super admin to approve you on the Team page, then refresh.
+        You are signed in as <b style={{ color: "var(--ink)" }}>{profile.email}</b>. {profile.shop_id
+          ? <>Your shop&apos;s super admin still needs to give you a role on the Team page. Then refresh.</>
+          : <>This email isn&apos;t linked to a shop yet. Ask your shop&apos;s owner to invite this exact address, then refresh.</>}
       </p>
       <div className="row">
         <button className="btn primary" onClick={() => window.location.reload()}>
@@ -140,6 +143,7 @@ export function Pending({ profile, onSignOut }: { profile: Profile; onSignOut: (
         <button className="btn" onClick={onSignOut}>
           <Icon name="logout" size={15} /> Sign out
         </button>
+        {platformAdmin && <Link className="btn" href="/admin">Manage shops</Link>}
       </div>
     </Frame>
   );

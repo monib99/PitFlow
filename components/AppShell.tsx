@@ -18,6 +18,8 @@ type NavItem = { label: string; icon: string; href: string; count?: number };
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  // people joining a shop have no account yet, so this page is outside the sign-in
+  if (pathname.startsWith("/join")) return <ToastProvider>{children}</ToastProvider>;
   const view: View = pathname.startsWith("/admin") ? "admin" : pathname.startsWith("/management") ? "management" : "shop";
   return (
     <ToastProvider>

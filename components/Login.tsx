@@ -13,7 +13,7 @@ function here() {
   return typeof window === "undefined" ? undefined : window.location.origin + window.location.pathname;
 }
 
-function Frame({ children }: { children: React.ReactNode }) {
+export function AuthFrame({ children }: { children: React.ReactNode }) {
   return (
     <div className="auth">
       <section className="auth-brand">
@@ -84,10 +84,10 @@ export function Login() {
   }
 
   return (
-    <Frame>
+    <AuthFrame>
       <h2 style={{ fontSize: 26 }}>{mode === "Sign in" ? "Welcome back" : "Create your account"}</h2>
       <p className="muted" style={{ margin: "6px 0 18px" }}>
-        {mode === "Sign in" ? "Sign in to your shop." : "Use the email address your shop invited, so PitFlow knows which shop is yours."}
+        {mode === "Sign in" ? "Sign in to your shop." : "Been invited to a shop? Open the private link you were sent instead."}
       </p>
       <Segmented value={mode} options={["Sign in", "Create account"]} onChange={(m) => { setMode(m); setMsg(null); }} />
       <form onSubmit={submit} className="grid" style={{ gap: 12, marginTop: 18 }}>
@@ -118,13 +118,13 @@ export function Login() {
           </button>
         )}
       </form>
-    </Frame>
+    </AuthFrame>
   );
 }
 
 export function Pending({ profile, platformTeam, onSignOut }: { profile: Profile; platformTeam: boolean; onSignOut: () => void }) {
   return (
-    <Frame>
+    <AuthFrame>
       <div className="empty" style={{ textAlign: "left", padding: 0 }}>
         <div className="ic" style={{ margin: "0 0 14px" }}>
           <Icon name="clock" size={22} />
@@ -134,7 +134,7 @@ export function Pending({ profile, platformTeam, onSignOut }: { profile: Profile
       <p className="muted" style={{ margin: "8px 0 18px", lineHeight: 1.6 }}>
         You are signed in as <b style={{ color: "var(--ink)" }}>{profile.email}</b>. {profile.shop_id
           ? <>Your shop&apos;s super admin still needs to give you a role on the Team page. Then refresh.</>
-          : <>This email isn&apos;t linked to a shop yet. Ask your shop&apos;s owner to invite this exact address, then refresh.</>}
+          : <>This email isn&apos;t linked to a shop yet. Ask your shop&apos;s owner to invite this exact address, then open the private link they send you.</>}
       </p>
       <div className="row">
         <button className="btn primary" onClick={() => window.location.reload()}>
@@ -145,6 +145,6 @@ export function Pending({ profile, platformTeam, onSignOut }: { profile: Profile
         </button>
         {platformTeam && <Link className="btn" href="/management">Management</Link>}
       </div>
-    </Frame>
+    </AuthFrame>
   );
 }

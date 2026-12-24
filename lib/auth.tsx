@@ -4,7 +4,7 @@
 
 import { createContext, useContext, useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { DEMO_MODE, supabase } from "./supabase";
+import { DEMO_MODE, DEMO_SHOP_ID, supabase } from "./supabase";
 
 export type Role = "pending" | "staff" | "manager" | "superadmin";
 export type Profile = { id: string; shop_id: string | null; email: string | null; full_name: string | null; role: Role };
@@ -12,6 +12,8 @@ export type Profile = { id: string; shop_id: string | null; email: string | null
 type Auth = {
   profile: Profile;
   shopName: string;
+  /** The demo shop: made-up records, example suppliers and staff, and a reset button. */
+  isDemo: boolean;
   /** Runs PitFlow itself (creates shops). Separate from any role inside a shop. */
   platformAdmin: boolean;
   signOut: () => Promise<void>;
@@ -28,7 +30,7 @@ function permissions(role: Role) {
   return { profit: boss, purchases: boss, team: owner, delete: boss, expenses: boss, wages: owner, reports: boss };
 }
 
-const Ctx = createContext<Auth>({ profile: DEMO_PROFILE, shopName: "Demo Tyres Ltd", platformAdmin: false, signOut: async () => {}, can: permissions("superadmin") });
+const Ctx = createContext<Auth>({ profile: DEMO_PROFILE, shopName: "Demo Tyres Ltd", isDemo: true, platformAdmin: false, signOut: async () => {}, can: permissions("superadmin") });
 export const useAuth = () => useContext(Ctx);
 
 type State = { status: "loading" } | { status: "out" } | { status: "in"; session: Session; profile: Profile | null; shopName: string; platformAdmin: boolean };
@@ -64,7 +66,7 @@ export function AuthGate({ children, splash, login, pending, adminView }: { chil
   };
 
   if (DEMO_MODE) {
-    return <Ctx.Provider value={{ profile: DEMO_PROFILE, shopName: "Demo Tyres Ltd", platformAdmin: false, signOut, can: permissions("superadmin") }}>{children}</Ctx.Provider>;
+    return <Ctx.Provider value={{ profile: DEMO_PROFILE, shopName: "Demo Tyres Ltd", isDemo: true, platformAdmin: false, signOut, can: permissions("superadmin") }}>{children}</Ctx.Provider>;
   }
   if (state.status === "loading") return <>{splash}</>;
   if (state.status === "out") return <>{login}</>;
@@ -72,5 +74,5 @@ export function AuthGate({ children, splash, login, pending, adminView }: { chil
   // a platform admin can open the admin page without belonging to a shop
   const needsShop = !(adminView && state.platformAdmin);
   if (needsShop && (profile.role === "pending" || !profile.shop_id)) return <>{pending(profile, signOut, state.platformAdmin)}</>;
-  return <Ctx.Provider value={{ profile, shopName: state.shopName, platformAdmin: state.platformAdmin, signOut, can: permissions(profile.role) }}>{children}</Ctx.Provider>;
+  return <Ctx.Provider value={{ profile, shopName: state.shopName, isDemo: profile.shop_id === DEMO_SHOP_ID, platformAdmin: state.platformAdmin, signOut, can: permissions(profile.role) }}>{children}</Ctx.Provider>;
 }

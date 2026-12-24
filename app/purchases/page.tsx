@@ -2,11 +2,12 @@
 
 /*
   PitFlow: Purchases (opens at /purchases)
-  Paper-to-digital: photograph a supplier invoice, check the lines, approve.
-  The AI reading step is NOT connected yet; the demo fills in example lines
-  so the flow can be tried. DEMO DATA ONLY.
+  Book in a supplier invoice: check the lines, approve, and stock goes up.
+  Reading a photographed invoice is NOT connected yet. The demo shop pretends, with
+  example lines; real shops type the invoice in, so nothing made up reaches their stock.
 */
 
+import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { Icon } from "@/components/brand";
 import { Badge, Card, CountUp, PageHead, useToast } from "@/components/ui";
@@ -15,6 +16,7 @@ import { useAuth } from "@/lib/auth";
 import { Empty } from "@/components/ui";
 import { useQuery } from "@/lib/query";
 import { Purchase, PurchaseLine, SUPPLIERS, daysFromToday, daysUntil, fmtDate, money, uid } from "@/lib/data";
+import { TyreForm } from "@/components/TyreForm";
 import { fileName, purchasePdf, savePdf } from "@/lib/pdf";
 
 type Draft = { supplier: string; supplierId?: string; ref: string; date: string; lines: PurchaseLine[]; source: "Scanned" | "Typed" };
@@ -27,7 +29,7 @@ export default function PurchasesPage() {
 
 function Purchases() {
   const { db, addPurchase } = useStore();
-  const { shopName } = useAuth();
+  const { shopName, isDemo } = useAuth();
   const toast = useToast();
   const query = useQuery();
   const [stage, setStage] = useState<"idle" | "reading" | "review">("idle");
@@ -49,6 +51,10 @@ function Purchases() {
       source,
       lines: pick.map((s, i) => ({ stockId: s.id, qty: s.reorderAt * 2 - s.qty > 0 ? s.reorderAt * 2 - s.qty : 4, cost: i === 0 ? Math.round(s.cost * 1.06) : s.cost })),
     };
+  }
+
+  function blankDraft(): Draft {
+    return { supplier: "", ref: "", date: daysFromToday(0), source: "Typed", lines: [] };
   }
 
   function onFile(f: File | undefined) {
@@ -80,7 +86,7 @@ function Purchases() {
 
   return (
     <>
-      <PageHead title="Purchases" sub="Snap a supplier invoice instead of typing it. Stock and tyre costs update when you approve it." />
+      <PageHead title="Purchases" sub={isDemo ? "Snap a supplier invoice instead of typing it. Stock and tyre costs update when you approve it." : "Book in supplier invoices. Stock and tyre costs update when you approve one."} />
 
       <div className="grid kpis stagger" style={{ marginBottom: 18 }}>
         <Card className="kpi">
@@ -93,16 +99,20 @@ function Purchases() {
           <div className="value"><CountUp value={month.flatMap((p) => p.lines).reduce((a, l) => a + l.qty, 0)} /></div>
           <div className="small muted">Added to stock on approval</div>
         </Card>
-        <Card className="kpi">
-          <span className="label">Invoices scanned</span>
-          <div className="value"><CountUp value={db.purchases.filter((p) => p.source === "Scanned").length} /></div>
-          <div className="small muted">vs {db.purchases.filter((p) => p.source === "Typed").length} typed by hand</div>
-        </Card>
-        <Card className="kpi">
-          <span className="label">Cost rises spotted</span>
-          <div className="value" style={{ color: rises ? "var(--amber-ink)" : undefined }}><CountUp value={rises} /></div>
-          <div className="small muted">Supplier charged more than before</div>
-        </Card>
+        {isDemo && (
+          <>
+            <Card className="kpi">
+              <span className="label">Invoices scanned</span>
+              <div className="value"><CountUp value={db.purchases.filter((p) => p.source === "Scanned").length} /></div>
+              <div className="small muted">vs {db.purchases.filter((p) => p.source === "Typed").length} typed by hand</div>
+            </Card>
+            <Card className="kpi">
+              <span className="label">Cost rises spotted</span>
+              <div className="value" style={{ color: rises ? "var(--amber-ink)" : undefined }}><CountUp value={rises} /></div>
+              <div className="small muted">Supplier charged more than before</div>
+            </Card>
+          </>
+        )}
       </div>
 
       <div className="split">
@@ -110,12 +120,20 @@ function Purchases() {
           <Card className="ai rise">
             <div id="pf-scan" className="card-head">
               <div>
-                <span className="ai-tag"><Icon name="sparkles" size={12} /> Paper to digital</span>
-                <h2 style={{ marginTop: 8 }}>Scan a supplier invoice</h2>
+                {isDemo && <span className="ai-tag"><Icon name="sparkles" size={12} /> Paper to digital</span>}
+                <h2 style={{ marginTop: isDemo ? 8 : 0 }}>{isDemo ? "Scan a supplier invoice" : "Book in a supplier invoice"}</h2>
               </div>
             </div>
 
-            {stage === "idle" && (
+            {stage === "idle" && !isDemo && (
+              <div className="row wrap" style={{ justifyContent: "space-between" }}>
+                <span className="small muted">Type in what was delivered. Reading a photo of the invoice is coming later.</span>
+                <button className="btn primary" onClick={() => { setDraft(blankDraft()); setStage("review"); }}>
+                  <Icon name="plus" size={15} /> New supplier invoice
+                </button>
+              </div>
+            )}
+            {stage === "idle" && isDemo && (
               <>
                 <label
                   htmlFor="pf-file"
@@ -224,7 +242,7 @@ function Purchases() {
           </Card>
         </div>
 
-        <Card className="rise sticky">
+        {isDemo && <Card className="rise sticky">
           <div className="card-head">
             <div>
               <h2>Compare suppliers</h2>
@@ -271,7 +289,7 @@ function Purchases() {
               {money(compare.reduce((a, c) => a + (c.worst - c.best) * Math.max(4, c.s.reorderAt * 2 - c.s.qty), 0))} against the dearest on this reorder.
             </div>
           )}
-        </Card>
+        </Card>}
       </div>
     </>
   );
@@ -279,6 +297,8 @@ function Purchases() {
 
 function Review({ draft, setDraft, onCancel, onApprove }: { draft: Draft; setDraft: (d: Draft) => void; onCancel: () => void; onApprove: () => void }) {
   const { db } = useStore();
+  const [newTyre, setNewTyre] = useState(false);
+  const addLine = (s: { id: string; cost: number }) => setDraft({ ...draft, lines: [...draft.lines, { stockId: s.id, qty: 4, cost: s.cost }] });
   const setLine = (i: number, patch: Partial<PurchaseLine>) => setDraft({ ...draft, lines: draft.lines.map((l, j) => (j === i ? { ...l, ...patch } : l)) });
   const sum = draft.lines.reduce((a, l) => a + l.qty * l.cost, 0);
   return (
@@ -305,6 +325,7 @@ function Review({ draft, setDraft, onCancel, onApprove }: { draft: Draft; setDra
               <option key={s.id} value={s.id}>{s.name}</option>
             ))}
           </select>
+          {db.suppliers.length === 0 && <span className="small muted">Add your wholesalers on the <Link href="/suppliers">Suppliers page</Link> first.</span>}
         </div>
         <div className="field">
           <label htmlFor="pr">Invoice number</label>
@@ -336,9 +357,15 @@ function Review({ draft, setDraft, onCancel, onApprove }: { draft: Draft; setDra
           </div>
         );
       })}
-      <button className="btn sm ghost" onClick={() => setDraft({ ...draft, lines: [...draft.lines, { stockId: db.stock[0].id, qty: 4, cost: db.stock[0].cost }] })}>
-        <Icon name="plus" size={14} /> Add line
-      </button>
+      <div className="row wrap">
+        <button className="btn sm ghost" disabled={!db.stock.length} onClick={() => addLine(db.stock[0])}>
+          <Icon name="plus" size={14} /> Add line
+        </button>
+        <button className="btn sm ghost" onClick={() => setNewTyre(true)}>
+          <Icon name="tyre" size={14} /> A tyre you haven&apos;t stocked before
+        </button>
+      </div>
+      {newTyre && <TyreForm askQty={false} onClose={() => setNewTyre(false)} onSaved={addLine} />}
       <div className="row wrap" style={{ justifyContent: "space-between", marginTop: 14 }}>
         <span>
           <span className="muted">Invoice total ex VAT </span>
@@ -346,7 +373,7 @@ function Review({ draft, setDraft, onCancel, onApprove }: { draft: Draft; setDra
         </span>
         <div className="row">
           <button className="btn" onClick={onCancel}>Cancel</button>
-          <button className="btn primary" disabled={!draft.lines.length} onClick={onApprove}>
+          <button className="btn primary" disabled={!draft.supplier || !draft.lines.length || draft.lines.some((l) => !l.qty)} onClick={onApprove}>
             <Icon name="check" size={15} /> Approve and add to stock
           </button>
         </div>

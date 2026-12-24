@@ -2,7 +2,7 @@
 
 /*
   PitFlow: Dashboard (opens at /)
-  All figures are DEMO DATA, not real business results.
+  The demo shop shows a made-up revenue history; every other figure comes from the shop's records.
 */
 
 import Link from "next/link";
@@ -20,7 +20,7 @@ function greeting() {
 
 export default function Dashboard() {
   const { db, toggleTask, setQuoteStatus } = useStore();
-  const { can } = useAuth();
+  const { can, isDemo } = useAuth();
   const toast = useToast();
   const [range, setRange] = useState<"7 days" | "30 days">("30 days");
   const [dismissed, setDismissed] = useState<string[]>([]);
@@ -44,10 +44,15 @@ export default function Dashboard() {
     });
   const slow = db.stock.filter((x) => daysUntil(x.lastSold) < -60 && x.qty > 0);
   const revenue = useMemo(() => {
+    if (!isDemo) {
+      const taken = new Map<string, number>();
+      liveSales(db.sales).forEach((x) => taken.set(x.date, (taken.get(x.date) ?? 0) + saleTotals(x).total));
+      return Array.from({ length: 30 }, (_, i) => daysFromToday(i - 29)).map((d) => ({ day: d, value: Math.round(taken.get(d) ?? 0) }));
+    }
     const r = demoRevenue();
     r[r.length - 1] = { ...r[r.length - 1], value: Math.round(day.total) };
     return r;
-  }, [day.total]);
+  }, [day.total, db.sales, isDemo]);
   const series = range === "7 days" ? revenue.slice(-7) : revenue;
 
   const todays = db.bookings.filter((b) => b.date === today).sort((a, b) => a.start - b.start);
@@ -191,7 +196,7 @@ export default function Dashboard() {
             <div className="card-head">
               <div>
                 <h2>Revenue</h2>
-                <div className="sub">Daily takings, demo figures</div>
+                <div className="sub">{isDemo ? "Daily takings, demo figures" : "Daily takings, inc VAT"}</div>
               </div>
               <Segmented value={range} options={["7 days", "30 days"]} onChange={setRange} />
             </div>
@@ -252,7 +257,7 @@ export default function Dashboard() {
                         onClick={() => {
                           setQuoteStatus(q.id, "Follow-up");
                           setDismissed((d) => [...d, q.id]);
-                          toast(`Follow-up approved for ${c?.name} (demo, nothing sent)`, "send");
+                          toast(`Follow-up approved for ${c?.name} ${isDemo ? "(demo, nothing sent)" : "(PitFlow doesn't send it for you yet)"}`, "send");
                         }}
                       >
                         <Icon name="check" size={14} /> Approve

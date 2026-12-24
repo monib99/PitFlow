@@ -92,7 +92,7 @@ function useTheme() {
 function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { db, sync } = useStore();
-  const { profile, shopName, platformAdmin, can, signOut } = useAuth();
+  const { profile, shopName, isDemo, platformAdmin, can, signOut } = useAuth();
   const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -192,9 +192,11 @@ function Frame({ children }: { children: React.ReactNode }) {
             <kbd className="hide-sm">Ctrl K</kbd>
           </button>
           <div style={{ flex: 1 }} />
-          <span className="demo-pill hide-sm">
-            <Icon name="alert" size={12} /> Demo data
-          </span>
+          {isDemo && (
+            <span className="demo-pill hide-sm">
+              <Icon name="alert" size={12} /> Demo data
+            </span>
+          )}
           {sync !== "saved" && (
             <span className={`badge ${sync === "error" ? "t-red" : "t-grey"} hide-sm`}>{sync === "error" ? "Not saved, check connection" : "Saving…"}</span>
           )}
@@ -267,6 +269,7 @@ type Cmd = { group: string; label: string; hint?: string; icon: string; run: () 
 function Palette({ onClose, theme, setTheme }: { onClose: () => void; theme: string; setTheme: (t: "light" | "dark") => void }) {
   const router = useRouter();
   const { db, reset } = useStore();
+  const { isDemo, can } = useAuth();
   const toast = useToast();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
@@ -296,7 +299,7 @@ function Palette({ onClose, theme, setTheme }: { onClose: () => void; theme: str
       { group: "Actions", label: "New booking", icon: "calendar", run: () => go("/bookings?new=1") },
       { group: "Actions", label: "Add customer", icon: "user", run: () => go("/customers?new=1") },
       { group: "Actions", label: theme === "dark" ? "Switch to light theme" : "Switch to dark theme", icon: theme === "dark" ? "sun" : "moon", run: () => { setTheme(theme === "dark" ? "light" : "dark"); onClose(); } },
-      { group: "Actions", label: "Reset demo data", icon: "refresh", run: () => { reset(); toast("Demo data reset"); onClose(); } },
+      ...(isDemo && can.delete ? [{ group: "Actions", label: "Reset demo data", icon: "refresh", run: () => { reset(); toast("Demo data reset"); onClose(); } }] : []),
     ];
     const term = q.trim().toLowerCase().replace(/\s/g, "");
     if (!term) return base;
@@ -314,7 +317,7 @@ function Palette({ onClose, theme, setTheme }: { onClose: () => void; theme: str
       if ((s.size + s.brand + s.pattern).toLowerCase().replace(/\s/g, "").includes(term)) hits.push({ group: "Stock", label: `${s.brand} ${s.pattern}`, hint: `${s.size} · ${s.qty} in stock`, icon: "tyre", run: () => go("/stock") });
     });
     return [...hits, ...base.filter((b) => b.label.toLowerCase().replace(/\s/g, "").includes(term))];
-  }, [q, db, go, theme, setTheme, reset, toast, onClose]);
+  }, [q, db, go, theme, setTheme, reset, toast, onClose, isDemo, can.delete]);
 
   useEffect(() => setSel(0), [q]);
 

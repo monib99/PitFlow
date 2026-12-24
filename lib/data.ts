@@ -219,6 +219,11 @@ export function uid(prefix: string): string {
   return prefix + Math.random().toString(36).slice(2, 9);
 }
 
+/** Who can be picked as the seller: the signed-in person, then the shop's team (made-up names in the demo). */
+export function sellers(me: string, employees: Employee[], isDemo: boolean): string[] {
+  return Array.from(new Set([me, ...(isDemo ? STAFF.slice(1) : employees.filter((e) => e.active).map((e) => e.name))]));
+}
+
 /* ---------- quote maths ---------- */
 export function quoteTotals(q: Pick<Quote, "lines" | "discount">) {
   const subtotal = q.lines.reduce((s, l) => s + l.qty * l.unit, 0);

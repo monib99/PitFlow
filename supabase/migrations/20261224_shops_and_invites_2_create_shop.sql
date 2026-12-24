@@ -6,6 +6,7 @@ grant execute on function public.is_platform_admin(uuid) to authenticated, servi
 -- Someone may create their account before they are invited. They belong to no shop, and
 -- can't sign up twice, so the invitation has to reach the account they already have.
 -- Accounts that already belong to a shop are never moved.
+-- An account that hasn't confirmed its email is linked too, but can't sign in until it has.
 create or replace function public.apply_invite_to_existing_account()
 returns trigger language plpgsql security definer set search_path = public as $$
 declare who uuid;
@@ -17,7 +18,6 @@ begin
     from auth.users u
    where u.id = p.id
      and lower(u.email) = lower(new.email)
-     and u.email_confirmed_at is not null
      and p.shop_id is null
   returning p.id into who;
 

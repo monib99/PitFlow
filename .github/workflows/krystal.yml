@@ -1,0 +1,53 @@
+# Builds PitFlow and uploads it to the Krystal hosting on every push to main.
+# GitHub Pages (pages.yml) keeps running separately.
+#
+# Does nothing until these repository secrets are set:
+#   KRYSTAL_HOST          the Krystal server name, e.g. something.krystal.uk
+#   KRYSTAL_FTP_USER      an FTP account limited to PitFlow's own folder
+#   KRYSTAL_FTP_PASSWORD  that account's password
+name: Deploy to Krystal
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: krystal
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      READY: ${{ secrets.KRYSTAL_HOST != '' && secrets.KRYSTAL_FTP_USER != '' && secrets.KRYSTAL_FTP_PASSWORD != '' }}
+    steps:
+      - if: env.READY != 'true'
+        run: echo "::notice::Krystal is not set up yet, so nothing was uploaded."
+      - if: env.READY == 'true'
+        uses: actions/checkout@v4
+      - if: env.READY == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+      - if: env.READY == 'true'
+        run: npm ci
+      # No PAGES_BASE_PATH here: on Krystal the site sits at the top of its own address.
+      - if: env.READY == 'true'
+        run: npm run build
+      - if: env.READY == 'true'
+        run: |
+          cp deploy/krystal/.htaccess out/.htaccess
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq lftp
+      - if: env.READY == 'true'
+        run: deploy/krystal/upload.sh out
+        env:
+          KRYSTAL_HOST: ${{ secrets.KRYSTAL_HOST }}
+          KRYSTAL_FTP_USER: ${{ secrets.KRYSTAL_FTP_USER }}
+          KRYSTAL_FTP_PASSWORD: ${{ secrets.KRYSTAL_FTP_PASSWORD }}

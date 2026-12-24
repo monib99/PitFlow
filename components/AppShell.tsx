@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon, TyreLogo } from "./brand";
 import { ToastProvider, useToast } from "./ui";
 import { StoreProvider, useStore } from "@/lib/store";
-import { AuthGate, ROLE_LABEL, useAuth } from "@/lib/auth";
+import { AuthGate, ROLE_LABEL, View, useAuth } from "@/lib/auth";
 import { Login, Pending } from "./Login";
 import { initials } from "@/lib/data";
 import { daysFromToday, daysUntil } from "@/lib/data";
@@ -17,20 +17,21 @@ import { announceQuery } from "@/lib/query";
 type NavItem = { label: string; icon: string; href: string; count?: number };
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  const adminView = usePathname().startsWith("/admin");
+  const pathname = usePathname();
+  const view: View = pathname.startsWith("/admin") ? "admin" : pathname.startsWith("/management") ? "management" : "shop";
   return (
     <ToastProvider>
-      <AuthGate adminView={adminView} splash={<Splash />} login={<Login />} pending={(p, out, admin) => <Pending profile={p} platformAdmin={admin} onSignOut={out} />}>
-        <Body adminView={adminView}>{children}</Body>
+      <AuthGate view={view} splash={<Splash />} login={<Login />} pending={(p, out, team) => <Pending profile={p} platformTeam={team} onSignOut={out} />}>
+        <Body view={view}>{children}</Body>
       </AuthGate>
     </ToastProvider>
   );
 }
 
-function Body({ adminView, children }: { adminView: boolean; children: React.ReactNode }) {
-  const { platformAdmin } = useAuth();
-  // the admin page is about PitFlow, not one shop, so it doesn't load any shop's records
-  if (adminView && platformAdmin) return <AdminFrame>{children}</AdminFrame>;
+function Body({ view, children }: { view: View; children: React.ReactNode }) {
+  const { platformAdmin, platformTeam } = useAuth();
+  // these pages are about PitFlow, not one shop, so they don't load any shop's records
+  if ((view === "admin" && platformAdmin) || (view === "management" && platformTeam)) return <PlatformFrame view={view}>{children}</PlatformFrame>;
   return (
     <StoreProvider fallback={<Splash />}>
       <Frame>{children}</Frame>
@@ -38,15 +39,17 @@ function Body({ adminView, children }: { adminView: boolean; children: React.Rea
   );
 }
 
-function AdminFrame({ children }: { children: React.ReactNode }) {
-  const { profile, signOut } = useAuth();
+function PlatformFrame({ view, children }: { view: View; children: React.ReactNode }) {
+  const { profile, platformAdmin, signOut } = useAuth();
   useTheme();
   return (
     <div className="main">
-      <header className="topbar">
+      <header className="topbar" style={{ flexWrap: "wrap", height: "auto", paddingTop: 10, paddingBottom: 10 }}>
         <TyreLogo size={34} />
-        <b style={{ fontFamily: "var(--display)", fontSize: 17 }}>PitFlow admin</b>
+        <b style={{ fontFamily: "var(--display)", fontSize: 17 }}>PitFlow {view}</b>
         <div style={{ flex: 1 }} />
+        {view === "admin" && <Link href="/management" className="btn sm">Management</Link>}
+        {view === "management" && platformAdmin && <Link href="/admin" className="btn sm">Admin</Link>}
         {profile.shop_id && <Link href="/" className="btn sm">Back to my shop</Link>}
         <button className="btn sm" onClick={() => signOut()}>
           <Icon name="logout" size={15} /> Sign out
@@ -92,7 +95,7 @@ function useTheme() {
 function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { db, sync } = useStore();
-  const { profile, shopName, isDemo, platformAdmin, can, signOut } = useAuth();
+  const { profile, shopName, isDemo, platformAdmin, platformTeam, can, signOut } = useAuth();
   const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -240,6 +243,11 @@ function Frame({ children }: { children: React.ReactNode }) {
                 {can.team && (
                   <Link href="/team" className="list-item" style={{ margin: 0, width: "100%", padding: "9px 8px" }}>
                     <Icon name="customers" size={15} /> <span className="small">Team and roles</span>
+                  </Link>
+                )}
+                {platformTeam && (
+                  <Link href="/management" className="list-item" style={{ margin: 0, width: "100%", padding: "9px 8px" }}>
+                    <Icon name="tasks" size={15} /> <span className="small">Management</span>
                   </Link>
                 )}
                 {platformAdmin && (

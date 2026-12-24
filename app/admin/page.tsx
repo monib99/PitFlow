@@ -11,6 +11,7 @@ import { FunctionsHttpError } from "@supabase/supabase-js";
 import { Icon } from "@/components/brand";
 import { Badge, Card, Empty, PageHead, useToast } from "@/components/ui";
 import { CopyLink } from "@/components/CopyLink";
+import { Partners } from "@/components/Partners";
 import { useAuth } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 
@@ -106,6 +107,7 @@ function Shops() {
             </div>
           ))}
         </Card>
+        <div className="grid" style={{ gap: 16 }}>
         <Card className="rise">
           <h2 style={{ fontSize: 16, marginBottom: 12 }}>Create a shop</h2>
           <form onSubmit={create} className="grid" style={{ gap: 12 }}>
@@ -135,6 +137,8 @@ function Shops() {
             </div>
           )}
         </Card>
+        <Partners />
+        </div>
       </div>
     </>
   );

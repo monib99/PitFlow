@@ -215,7 +215,7 @@ function Pipeline({ onOpen }: { onOpen: (id: string) => void }) {
 /* ---------- Quote calculator ---------- */
 function Calculator({ init, onDone }: { init: { id?: string; customer?: string; vehicle?: string; qty?: number }; onDone: () => void }) {
   const { db, saveQuote, addCustomer } = useStore();
-  const { can } = useAuth();
+  const { can, isDemo } = useAuth();
   const toast = useToast();
   const router = useRouter();
   const existing = init.id ? db.quotes.find((q) => q.id === init.id) : undefined;
@@ -294,7 +294,7 @@ function Calculator({ init, onDone }: { init: { id?: string; customer?: string; 
     const q = build(status);
     if (!q) return;
     saveQuote(q);
-    toast(status === "Sent" ? `${number} marked as sent (demo, nothing sent)` : `${number} saved`, status === "Sent" ? "send" : "check");
+    toast(status === "Sent" ? `${number} marked as sent ${isDemo ? "(demo, nothing sent)" : "(PitFlow doesn't send it for you yet)"}` : `${number} saved`, status === "Sent" ? "send" : "check");
     onDone();
   }
 

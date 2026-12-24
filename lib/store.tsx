@@ -5,16 +5,18 @@
   - Live app: loaded from and saved to Supabase (table "records"), only for the
     signed-in person's shop, as the database's security rules allow.
   - Click-through preview (DEMO_MODE): kept in this browser only.
-  The first time a super admin opens an empty shop, it is filled with DEMO data.
+  A new shop starts empty. Only the demo shop is filled with made-up records.
 */
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { DB, Booking, Business, Customer, Employee, Expense, Purchase, Quote, QuoteStatus, Sale, StockMove, Supplier, Vehicle, daysFromToday, fmtTime, missingSuppliers, nextCreditNote, normalise, nowMinutes, seed, uid } from "./data";
+import { DB, Booking, Business, Customer, Employee, Expense, Purchase, Quote, QuoteStatus, Sale, StockItem, StockMove, Supplier, Vehicle, daysFromToday, fmtTime, missingSuppliers, nextCreditNote, normalise, nowMinutes, seed, uid } from "./data";
 import { DEMO_MODE, supabase } from "./supabase";
 import { useAuth } from "./auth";
 
 const KEY = "pitflow-demo-v3";
 const KINDS = ["customers", "vehicles", "stock", "quotes", "bookings", "tasks", "sales", "purchases", "supplierPrices", "activity", "movements", "suppliers", "employees", "expenses", "settings"] as const;
+/** Supabase's limit on rows per request. */
+const PAGE = 1000;
 type Kind = (typeof KINDS)[number];
 
 export type SyncState = "saved" | "saving" | "error";
@@ -27,6 +29,8 @@ type Store = {
   saveQuote: (q: Quote) => void;
   setQuoteStatus: (id: string, status: QuoteStatus) => void;
   adjustStock: (id: string, delta: number) => void;
+  /** Adds a tyre line, or changes the details of one. Never changes the quantity of an existing line. */
+  saveStockItem: (s: StockItem) => void;
   /** Saves a completed sale, its invoice and the stock it used. Does nothing if this sale or quote was already processed. */
   completeSale: (s: Sale) => void;
   /** Refund or cancel a sale once. restock puts the tyres back on the shelf. */
@@ -66,8 +70,15 @@ function rowId(kind: Kind, r: unknown): string {
 
 async function loadRemote(shopId: string, canSeed: boolean): Promise<DB> {
   const sb = supabase();
-  const { data, error } = await sb.from("records").select("kind, id, data").eq("shop_id", shopId).limit(10000);
-  if (error) throw error;
+  // Supabase returns at most PAGE rows at a time, so keep asking until there are no more
+  const data: { kind: string; id: string; data: unknown; updated_at: string }[] = [];
+  for (;;) {
+    const page = await sb.from("records").select("kind, id, data, updated_at").eq("shop_id", shopId).order("kind").order("id").range(data.length, data.length + PAGE - 1);
+    if (page.error) throw page.error;
+    data.push(...page.data);
+    if (page.data.length < PAGE) break;
+  }
+  data.sort((a, b) => (a.updated_at < b.updated_at ? 1 : a.updated_at > b.updated_at ? -1 : 0));
   if (!data.length && canSeed) {
     const db = seed();
     const rows = KINDS.flatMap((k) => (db[k] as unknown[]).map((r) => ({ shop_id: shopId, kind: k, id: rowId(k, r), data: r })));
@@ -86,7 +97,7 @@ async function loadRemote(shopId: string, canSeed: boolean): Promise<DB> {
 }
 
 export function StoreProvider({ children, fallback }: { children: React.ReactNode; fallback?: React.ReactNode }) {
-  const { profile, can } = useAuth();
+  const { profile, can, isDemo } = useAuth();
   const [db, setDb] = useState<DB | null>(null);
   const [sync, setSync] = useState<SyncState>("saved");
   const [failed, setFailed] = useState<string | null>(null);
@@ -107,7 +118,7 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
       return;
     }
     if (!profile.shop_id) return;
-    loadRemote(profile.shop_id, profile.role === "superadmin")
+    loadRemote(profile.shop_id, isDemo && profile.role === "superadmin")
       .then((loaded) => {
         // older shops have suppliers only as names on purchases: add them to the list and save them
         const extra = missingSuppliers(loaded);
@@ -116,7 +127,7 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
         setDb(d);
       })
       .catch((e) => setFailed(e?.message ?? "Could not load your shop data"));
-  }, [profile.shop_id, profile.role]);
+  }, [profile.shop_id, profile.role, isDemo]);
 
   /* save: send only the records that changed */
   useEffect(() => {
@@ -193,6 +204,14 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
           const move: StockMove = { id: uid("m"), stockId: id, date: daysFromToday(0), time: nowMinutes(), qty: qty - st.qty, reason: "Adjustment", ref: "Stock count", who };
           return { ...d, stock: d.stock.map((s) => (s.id === id ? { ...s, qty } : s)), movements: [move, ...d.movements] };
         }),
+      saveStockItem: (item) =>
+        update((d) => {
+          if (d.stock.some((s) => s.id === item.id)) return { ...d, stock: d.stock.map((s) => (s.id === item.id ? { ...item, qty: s.qty } : s)) };
+          const moves: StockMove[] = item.qty
+            ? [{ id: uid("m"), stockId: item.id, date: daysFromToday(0), time: nowMinutes(), qty: item.qty, reason: "Adjustment", ref: "Opening stock", who }]
+            : [];
+          return { ...d, stock: [item, ...d.stock], movements: [...moves, ...d.movements] };
+        }),
       addBooking: (b) => update((d) => ({ ...d, bookings: [...d.bookings, b] })),
       updateBooking: (id, patch) => update((d) => ({ ...d, bookings: d.bookings.map((b) => (b.id === id ? { ...b, ...patch } : b)) })),
       toggleTask: (id) => update((d) => ({ ...d, tasks: d.tasks.map((t) => (t.id === id ? { ...t, done: !t.done } : t)) })),
@@ -261,10 +280,10 @@ export function StoreProvider({ children, fallback }: { children: React.ReactNod
           activity: [{ id: uid("a"), who, text: `Approved supplier invoice ${pu.ref} from ${pu.supplier}`, at: fmtTime(nowMinutes()), icon: "stock" }, ...d.activity],
         })),
       reset: () => {
-        if (can.delete) setDb(seed());
+        if (isDemo && can.delete) setDb(seed());
       },
     };
-  }, [db, sync, update, profile.full_name, profile.email, can.delete]);
+  }, [db, sync, update, profile.full_name, profile.email, can.delete, isDemo]);
 
   if (failed)
     return (

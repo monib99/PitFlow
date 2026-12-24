@@ -10,14 +10,14 @@ import { Icon } from "./brand";
 import { Modal, Segmented, useToast } from "./ui";
 import { useStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
-import { PAY_METHODS, PayMethod, Quote, STAFF, Sale, daysFromToday, money, nextInvoiceNumber, nowMinutes, saleTotals, uid } from "@/lib/data";
+import { PAY_METHODS, PayMethod, Quote, Sale, daysFromToday, money, nextInvoiceNumber, nowMinutes, saleTotals, sellers, uid } from "@/lib/data";
 
 export function Checkout({ quote, onClose, onDone }: { quote: Quote; onClose: () => void; onDone: (saleId: string) => void }) {
   const { db, completeSale } = useStore();
-  const { profile, can } = useAuth();
+  const { profile, can, isDemo } = useAuth();
   const toast = useToast();
   const [pay, setPay] = useState<PayMethod>("Card");
-  const me = profile.full_name || profile.email || STAFF[0];
+  const me = profile.full_name || profile.email || "Team member";
   const [staff, setStaff] = useState(me);
   const c = db.customers.find((x) => x.id === quote.customerId);
   const v = db.vehicles.find((x) => x.id === quote.vehicleId);
@@ -78,7 +78,7 @@ export function Checkout({ quote, onClose, onDone }: { quote: Quote; onClose: ()
         <div className="field">
           <label htmlFor="co-staff">Sold by</label>
           <select id="co-staff" className="input" value={staff} onChange={(e) => setStaff(e.target.value)}>
-            {Array.from(new Set([me, ...STAFF.slice(1)])).map((s) => (
+            {sellers(me, db.employees, isDemo).map((s) => (
               <option key={s}>{s}</option>
             ))}
           </select>

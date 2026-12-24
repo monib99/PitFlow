@@ -2,7 +2,7 @@
 
 /*
   PitFlow: Stock (opens at /stock)
-  DEMO DATA ONLY. Quantities and prices are examples (ex VAT).
+  Quantities, costs and prices for every tyre line (prices are ex VAT).
 */
 
 import { useMemo, useState } from "react";
@@ -10,13 +10,15 @@ import { Icon } from "@/components/brand";
 import { Badge, Card, CountUp, Empty, PageHead, Segmented, useToast } from "@/components/ui";
 import { useStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
-import { Season, Tier, daysUntil, fmtDate, fmtTime, money } from "@/lib/data";
+import { TyreForm } from "@/components/TyreForm";
+import { Season, StockItem, Tier, daysUntil, fmtDate, fmtTime, money } from "@/lib/data";
 
 type Sort = "Size" | "Lowest stock" | "Best margin";
 
 export default function StockPage() {
   const { db, adjustStock } = useStore();
-  const { can } = useAuth();
+  const { can, isDemo } = useAuth();
+  const [form, setForm] = useState<{ item?: StockItem } | null>(null);
   const toast = useToast();
   const [search, setSearch] = useState("");
   const [tier, setTier] = useState<"All" | Tier>("All");
@@ -48,8 +50,14 @@ export default function StockPage() {
   return (
     <>
       <PageHead title="Stock" sub="Every tyre on your shelves, what it earns you and what to reorder.">
+        {can.purchases && (
+          <button className="btn primary" onClick={() => setForm({})}>
+            <Icon name="plus" /> Add tyre
+          </button>
+        )}
         <button
-          className="btn primary"
+          className="btn"
+          disabled={!order.length}
           onClick={() => {
             const text = order.map((o) => `${o.n} × ${o.s.brand} ${o.s.pattern} ${o.s.size}`).join("\n");
             navigator.clipboard?.writeText(text).then(
@@ -118,7 +126,11 @@ export default function StockPage() {
             <Segmented value={sort} options={["Size", "Lowest stock", "Best margin"]} onChange={setSort} />
           </div>
           {items.length === 0 ? (
-            <Empty icon="tyre" title="No tyres match">Clear a filter to see more.</Empty>
+            db.stock.length === 0 ? (
+              <Empty icon="tyre" title="No tyres yet">{can.purchases ? "Press Add tyre to put your first one in." : "Your manager can add them here."}</Empty>
+            ) : (
+              <Empty icon="tyre" title="No tyres match">Clear a filter to see more.</Empty>
+            )
           ) : (
             <div className="scroll" style={{ padding: "6px 4px 8px" }}>
               <table className="table">
@@ -174,6 +186,9 @@ export default function StockPage() {
                         </td>
                         {can.profit && <td className="r num" style={{ fontWeight: 700, color: margin < 30 ? "var(--amber-ink)" : "var(--teal-ink)" }}>
                           {Math.round(margin)}%
+                          <div>
+                            <button className="btn sm ghost" aria-label={`Edit ${s.brand} ${s.size}`} onClick={() => setForm({ item: s })}>Edit</button>
+                          </div>
                         </td>}
                       </tr>
                     );
@@ -214,7 +229,7 @@ export default function StockPage() {
                   style={{ width: "100%", marginTop: 14 }}
                   onClick={() => {
                     order.forEach((o) => adjustStock(o.s.id, o.n));
-                    toast(`Marked ${order.length} lines as delivered (demo)`, "stock");
+                    toast(`Marked ${order.length} lines as delivered${isDemo ? " (demo)" : ""}`, "stock");
                   }}
                 >
                   <Icon name="check" size={15} /> Mark order as delivered
@@ -242,6 +257,7 @@ export default function StockPage() {
         </div>
       </div>
       <Movements />
+      {form && <TyreForm item={form.item} onClose={() => setForm(null)} />}
     </>
   );
 }

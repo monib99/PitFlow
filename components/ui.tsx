@@ -3,6 +3,7 @@
 /* Reusable PitFlow UI pieces: cards, counters, charts, dialogs, toasts. */
 
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { Icon } from "./brand";
 
 export type Tone = "purple" | "teal" | "amber" | "red" | "grey";
@@ -102,7 +103,7 @@ export function AreaChart({ data, format, labels }: { data: number[]; format: (n
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const max = Math.max(...data) * 1.12;
+  const max = Math.max(1, ...data) * 1.12;
   const x = (i: number) => (i / (data.length - 1)) * w;
   const y = (v: number) => H - (v / max) * (H - 10);
   // smooth curve
@@ -281,7 +282,8 @@ function useEscape(onClose: () => void) {
 
 export function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: React.ReactNode; wide?: boolean }) {
   useEscape(onClose);
-  return (
+  // drawn at the top of the page: cards clip and stack anything inside them
+  return createPortal(
     <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label={title} style={wide ? { maxWidth: 720 } : undefined}>
         <div className="dialog-head">
@@ -292,7 +294,8 @@ export function Modal({ title, onClose, children, wide = false }: { title: strin
         </div>
         <div className="dialog-body">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
 

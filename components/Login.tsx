@@ -122,7 +122,7 @@ export function Login() {
   );
 }
 
-export function Pending({ profile, platformAdmin, onSignOut }: { profile: Profile; platformAdmin: boolean; onSignOut: () => void }) {
+export function Pending({ profile, platformTeam, onSignOut }: { profile: Profile; platformTeam: boolean; onSignOut: () => void }) {
   return (
     <Frame>
       <div className="empty" style={{ textAlign: "left", padding: 0 }}>
@@ -143,7 +143,7 @@ export function Pending({ profile, platformAdmin, onSignOut }: { profile: Profil
         <button className="btn" onClick={onSignOut}>
           <Icon name="logout" size={15} /> Sign out
         </button>
-        {platformAdmin && <Link className="btn" href="/admin">Manage shops</Link>}
+        {platformTeam && <Link className="btn" href="/management">Management</Link>}
       </div>
     </Frame>
   );

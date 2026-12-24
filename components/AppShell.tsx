@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Icon, TyreLogo } from "./brand";
 import { ToastProvider, useToast } from "./ui";
 import { StoreProvider, useStore } from "@/lib/store";
-import { AuthGate, ROLE_LABEL, useAuth } from "@/lib/auth";
+import { AuthGate, ROLE_LABEL, View, useAuth } from "@/lib/auth";
 import { Login, Pending } from "./Login";
 import { initials } from "@/lib/data";
 import { daysFromToday, daysUntil } from "@/lib/data";
@@ -17,20 +17,21 @@ import { announceQuery } from "@/lib/query";
 type NavItem = { label: string; icon: string; href: string; count?: number };
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
-  const adminView = usePathname().startsWith("/admin");
+  const pathname = usePathname();
+  const view: View = pathname.startsWith("/admin") ? "admin" : pathname.startsWith("/management") ? "management" : "shop";
   return (
     <ToastProvider>
-      <AuthGate adminView={adminView} splash={<Splash />} login={<Login />} pending={(p, out, admin) => <Pending profile={p} platformAdmin={admin} onSignOut={out} />}>
-        <Body adminView={adminView}>{children}</Body>
+      <AuthGate view={view} splash={<Splash />} login={<Login />} pending={(p, out, team) => <Pending profile={p} platformTeam={team} onSignOut={out} />}>
+        <Body view={view}>{children}</Body>
       </AuthGate>
     </ToastProvider>
   );
 }
 
-function Body({ adminView, children }: { adminView: boolean; children: React.ReactNode }) {
-  const { platformAdmin } = useAuth();
-  // the admin page is about PitFlow, not one shop, so it doesn't load any shop's records
-  if (adminView && platformAdmin) return <AdminFrame>{children}</AdminFrame>;
+function Body({ view, children }: { view: View; children: React.ReactNode }) {
+  const { platformAdmin, platformTeam } = useAuth();
+  // these pages are about PitFlow, not one shop, so they don't load any shop's records
+  if ((view === "admin" && platformAdmin) || (view === "management" && platformTeam)) return <PlatformFrame view={view}>{children}</PlatformFrame>;
   return (
     <StoreProvider fallback={<Splash />}>
       <Frame>{children}</Frame>
@@ -38,15 +39,17 @@ function Body({ adminView, children }: { adminView: boolean; children: React.Rea
   );
 }
 
-function AdminFrame({ children }: { children: React.ReactNode }) {
-  const { profile, signOut } = useAuth();
+function PlatformFrame({ view, children }: { view: View; children: React.ReactNode }) {
+  const { profile, platformAdmin, signOut } = useAuth();
   useTheme();
   return (
     <div className="main">
-      <header className="topbar">
+      <header className="topbar" style={{ flexWrap: "wrap", height: "auto", paddingTop: 10, paddingBottom: 10 }}>
         <TyreLogo size={34} />
-        <b style={{ fontFamily: "var(--display)", fontSize: 17 }}>PitFlow admin</b>
+        <b style={{ fontFamily: "var(--display)", fontSize: 17 }}>PitFlow {view}</b>
         <div style={{ flex: 1 }} />
+        {view === "admin" && <Link href="/management" className="btn sm">Management</Link>}
+        {view === "management" && platformAdmin && <Link href="/admin" className="btn sm">Admin</Link>}
         {profile.shop_id && <Link href="/" className="btn sm">Back to my shop</Link>}
         <button className="btn sm" onClick={() => signOut()}>
           <Icon name="logout" size={15} /> Sign out
@@ -92,7 +95,7 @@ function useTheme() {
 function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { db, sync } = useStore();
-  const { profile, shopName, platformAdmin, can, signOut } = useAuth();
+  const { profile, shopName, isDemo, platformAdmin, platformTeam, can, signOut } = useAuth();
   const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -192,9 +195,11 @@ function Frame({ children }: { children: React.ReactNode }) {
             <kbd className="hide-sm">Ctrl K</kbd>
           </button>
           <div style={{ flex: 1 }} />
-          <span className="demo-pill hide-sm">
-            <Icon name="alert" size={12} /> Demo data
-          </span>
+          {isDemo && (
+            <span className="demo-pill hide-sm">
+              <Icon name="alert" size={12} /> Demo data
+            </span>
+          )}
           {sync !== "saved" && (
             <span className={`badge ${sync === "error" ? "t-red" : "t-grey"} hide-sm`}>{sync === "error" ? "Not saved, check connection" : "Saving…"}</span>
           )}
@@ -240,6 +245,11 @@ function Frame({ children }: { children: React.ReactNode }) {
                     <Icon name="customers" size={15} /> <span className="small">Team and roles</span>
                   </Link>
                 )}
+                {platformTeam && (
+                  <Link href="/management" className="list-item" style={{ margin: 0, width: "100%", padding: "9px 8px" }}>
+                    <Icon name="tasks" size={15} /> <span className="small">Management</span>
+                  </Link>
+                )}
                 {platformAdmin && (
                   <Link href="/admin" className="list-item" style={{ margin: 0, width: "100%", padding: "9px 8px" }}>
                     <Icon name="building" size={15} /> <span className="small">Manage shops</span>
@@ -267,6 +277,7 @@ type Cmd = { group: string; label: string; hint?: string; icon: string; run: () 
 function Palette({ onClose, theme, setTheme }: { onClose: () => void; theme: string; setTheme: (t: "light" | "dark") => void }) {
   const router = useRouter();
   const { db, reset } = useStore();
+  const { isDemo, can } = useAuth();
   const toast = useToast();
   const [q, setQ] = useState("");
   const [sel, setSel] = useState(0);
@@ -296,7 +307,7 @@ function Palette({ onClose, theme, setTheme }: { onClose: () => void; theme: str
       { group: "Actions", label: "New booking", icon: "calendar", run: () => go("/bookings?new=1") },
       { group: "Actions", label: "Add customer", icon: "user", run: () => go("/customers?new=1") },
       { group: "Actions", label: theme === "dark" ? "Switch to light theme" : "Switch to dark theme", icon: theme === "dark" ? "sun" : "moon", run: () => { setTheme(theme === "dark" ? "light" : "dark"); onClose(); } },
-      { group: "Actions", label: "Reset demo data", icon: "refresh", run: () => { reset(); toast("Demo data reset"); onClose(); } },
+      ...(isDemo && can.delete ? [{ group: "Actions", label: "Reset demo data", icon: "refresh", run: () => { reset(); toast("Demo data reset"); onClose(); } }] : []),
     ];
     const term = q.trim().toLowerCase().replace(/\s/g, "");
     if (!term) return base;
@@ -314,7 +325,7 @@ function Palette({ onClose, theme, setTheme }: { onClose: () => void; theme: str
       if ((s.size + s.brand + s.pattern).toLowerCase().replace(/\s/g, "").includes(term)) hits.push({ group: "Stock", label: `${s.brand} ${s.pattern}`, hint: `${s.size} · ${s.qty} in stock`, icon: "tyre", run: () => go("/stock") });
     });
     return [...hits, ...base.filter((b) => b.label.toLowerCase().replace(/\s/g, "").includes(term))];
-  }, [q, db, go, theme, setTheme, reset, toast, onClose]);
+  }, [q, db, go, theme, setTheme, reset, toast, onClose, isDemo, can.delete]);
 
   useEffect(() => setSel(0), [q]);
 

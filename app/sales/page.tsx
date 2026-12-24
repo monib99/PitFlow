@@ -12,7 +12,7 @@ import { Badge, Card, CountUp, Empty, Modal, PageHead, Plate, Segmented, Stepper
 import { useStore } from "@/lib/store";
 import { useAuth } from "@/lib/auth";
 import { useQuery } from "@/lib/query";
-import { Business, LOW_MARGIN, PAY_METHODS, PayMethod, QuoteLine, SERVICES, STAFF, Sale, SaleStatus, daysFromToday, daysUntil, fmtDate, fmtTime, liveSales, money, nextInvoiceNumber, nowMinutes, payLabel, saleTotals, uid } from "@/lib/data";
+import { Business, LOW_MARGIN, PAY_METHODS, PayMethod, QuoteLine, SERVICES, Sale, SaleStatus, daysFromToday, daysUntil, fmtDate, fmtTime, liveSales, money, nextInvoiceNumber, nowMinutes, payLabel, saleTotals, sellers, uid } from "@/lib/data";
 import { business, emailInvoice, fileName, invoiceEmail, invoicePdf, savePdf } from "@/lib/pdf";
 
 const STATUS_TONE: Record<SaleStatus, "teal" | "red" | "amber"> = { Completed: "teal", Refunded: "red", Cancelled: "amber" };
@@ -164,7 +164,7 @@ export default function SalesPage() {
 
 function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: string) => void }) {
   const { db, completeSale } = useStore();
-  const { can, profile } = useAuth();
+  const { can, profile, isDemo } = useAuth();
   const toast = useToast();
   const inStock = db.stock.filter((s) => s.qty > 0).sort((a, b) => a.size.localeCompare(b.size));
   const [customerId, setCustomerId] = useState("");
@@ -175,8 +175,8 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
   const [price, setPrice] = useState(String(tyre?.price ?? ""));
   const [svc, setSvc] = useState<Record<string, boolean>>({ fit: true, disposal: true });
   const [pay, setPay] = useState<PayMethod>("Card");
-  const me = profile.full_name || profile.email || STAFF[0];
-  const staffList = Array.from(new Set([me, ...STAFF.slice(1)]));
+  const me = profile.full_name || profile.email || "Team member";
+  const staffList = sellers(me, db.employees, isDemo);
   const [staff, setStaff] = useState(me);
 
   const unit = Number(price) || 0;
@@ -238,6 +238,7 @@ function RecordSale({ onClose, onSaved }: { onClose: () => void; onSaved: (id: s
                 setPrice(String(db.stock.find((s) => s.id === e.target.value)?.price ?? ""));
               }}
             >
+              {inStock.length === 0 && <option value="">No tyres in stock. Add them on the Stock page first.</option>}
               {inStock.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.size} · {s.brand} {s.pattern} · {s.qty} in stock

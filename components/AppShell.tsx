@@ -17,14 +17,43 @@ import { announceQuery } from "@/lib/query";
 type NavItem = { label: string; icon: string; href: string; count?: number };
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
+  const adminView = usePathname().startsWith("/admin");
   return (
     <ToastProvider>
-      <AuthGate splash={<Splash />} login={<Login />} pending={(p, out) => <Pending profile={p} onSignOut={out} />}>
-        <StoreProvider fallback={<Splash />}>
-          <Frame>{children}</Frame>
-        </StoreProvider>
+      <AuthGate adminView={adminView} splash={<Splash />} login={<Login />} pending={(p, out, admin) => <Pending profile={p} platformAdmin={admin} onSignOut={out} />}>
+        <Body adminView={adminView}>{children}</Body>
       </AuthGate>
     </ToastProvider>
+  );
+}
+
+function Body({ adminView, children }: { adminView: boolean; children: React.ReactNode }) {
+  const { platformAdmin } = useAuth();
+  // the admin page is about PitFlow, not one shop, so it doesn't load any shop's records
+  if (adminView && platformAdmin) return <AdminFrame>{children}</AdminFrame>;
+  return (
+    <StoreProvider fallback={<Splash />}>
+      <Frame>{children}</Frame>
+    </StoreProvider>
+  );
+}
+
+function AdminFrame({ children }: { children: React.ReactNode }) {
+  const { profile, signOut } = useAuth();
+  useTheme();
+  return (
+    <div className="main">
+      <header className="topbar">
+        <TyreLogo size={34} />
+        <b style={{ fontFamily: "var(--display)", fontSize: 17 }}>PitFlow admin</b>
+        <div style={{ flex: 1 }} />
+        {profile.shop_id && <Link href="/" className="btn sm">Back to my shop</Link>}
+        <button className="btn sm" onClick={() => signOut()}>
+          <Icon name="logout" size={15} /> Sign out
+        </button>
+      </header>
+      <main className="content">{children}</main>
+    </div>
   );
 }
 
@@ -63,7 +92,7 @@ function useTheme() {
 function Frame({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { db, sync } = useStore();
-  const { profile, shopName, can, signOut } = useAuth();
+  const { profile, shopName, platformAdmin, can, signOut } = useAuth();
   const [menu, setMenu] = useState(false);
   const [collapsed, setCollapsed] = useState(false);
   const [open, setOpen] = useState(false);
@@ -209,6 +238,11 @@ function Frame({ children }: { children: React.ReactNode }) {
                 {can.team && (
                   <Link href="/team" className="list-item" style={{ margin: 0, width: "100%", padding: "9px 8px" }}>
                     <Icon name="customers" size={15} /> <span className="small">Team and roles</span>
+                  </Link>
+                )}
+                {platformAdmin && (
+                  <Link href="/admin" className="list-item" style={{ margin: 0, width: "100%", padding: "9px 8px" }}>
+                    <Icon name="building" size={15} /> <span className="small">Manage shops</span>
                   </Link>
                 )}
                 <button className="list-item" style={{ margin: 0, width: "100%", padding: "9px 8px" }} onClick={() => signOut()}>

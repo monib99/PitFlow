@@ -28,3 +28,10 @@ npm.cmd run dev
 ```
 
 Then open http://localhost:3000.
+
+## Shops, invitations and the database
+
+- One database holds every shop. Security rules keep each shop's records to its own team.
+- An invitation decides which shop someone joins. Without one they belong to no shop.
+- `/admin` is for PitFlow's platform admins (table `platform_admins`): it creates a shop and invites its owner through the `create-shop` Edge Function.
+- `supabase/migrations/` must match the live project. A migration is only done once it has been applied to the live database as well as committed.

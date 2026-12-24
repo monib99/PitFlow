@@ -1,0 +1,5 @@
+project_id = "uymzebtopofgjotmelko"
+
+# create-shop checks the caller itself (signed in, and in platform_admins).
+[functions.create-shop]
+verify_jwt = false

@@ -2,8 +2,8 @@
 
 /*
   PitFlow: Team and roles (opens at /team). Super admin only.
-  New people create their own account (with their own password) from the
-  sign-in page; they wait here until the super admin gives them a role.
+  The super admin invites someone by email and role. That person creates their own
+  account (with their own password) using that email and joins this shop.
 */
 
 import { useCallback, useEffect, useState } from "react";
@@ -11,8 +11,9 @@ import { Icon } from "@/components/brand";
 import { Avatar, Badge, Card, Empty, PageHead, Segmented, useToast } from "@/components/ui";
 import { ROLE_LABEL, Role, useAuth, Profile } from "@/lib/auth";
 import { DEMO_MODE, supabase } from "@/lib/supabase";
-import { initials } from "@/lib/data";
+import { fmtDate, initials } from "@/lib/data";
 import { PayAndExpenses, Staff } from "@/components/TeamPay";
+import { CopyLink } from "@/components/CopyLink";
 
 type Tab = "Expenses" | "Staff & wages" | "Logins & roles";
 
@@ -37,7 +38,7 @@ const ROLES: { role: Role; what: string }[] = [
   { role: "superadmin", what: "Everything, including the team, profit, purchases and suppliers." },
   { role: "manager", what: "Everything except the team: sales, profit, purchases, stock, quotes and bookings." },
   { role: "staff", what: "Day-to-day work: sales, bookings, quotes, customers and stock. No profit figures or purchases." },
-  { role: "pending", what: "Signed up but can't see anything until you choose a role." },
+  { role: "pending", what: "Can't see anything until you choose a role." },
 ];
 const TONE: Record<Role, "purple" | "teal" | "grey" | "amber"> = { superadmin: "purple", manager: "teal", staff: "grey", pending: "amber" };
 
@@ -48,17 +49,31 @@ const DEMO_TEAM: Profile[] = [
   { id: "4", shop_id: "demo", email: "new.starter@example.com", full_name: "New Starter", role: "pending" },
 ];
 
+type Invite = { id: string; email: string; role: Role; created_at: string };
+
+const DEMO_INVITES: Invite[] = [{ id: "i1", email: "fitter@example.com", role: "staff", created_at: "2026-12-20T09:00:00Z" }];
+
 function Logins() {
   const { profile, can } = useAuth();
   const toast = useToast();
   const [team, setTeam] = useState<Profile[] | null>(DEMO_MODE ? DEMO_TEAM : null);
+  const [invites, setInvites] = useState<Invite[]>(DEMO_MODE ? DEMO_INVITES : []);
+  const [email, setEmail] = useState("");
+  const [role, setInviteRole] = useState<Role>("staff");
+  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
     if (DEMO_MODE) return;
-    const { data, error } = await supabase().from("profiles").select("id, shop_id, email, full_name, role").order("created_at");
+    // the shop filter matters: a person can always read their own profile too
+    const [people, waiting] = await Promise.all([
+      supabase().from("profiles").select("id, shop_id, email, full_name, role").eq("shop_id", profile.shop_id).order("created_at"),
+      supabase().from("invites").select("id, email, role, created_at").is("accepted_at", null).order("created_at"),
+    ]);
+    const error = people.error ?? waiting.error;
     if (error) toast(error.message, "alert");
-    else setTeam(data as Profile[]);
-  }, [toast]);
+    if (people.data) setTeam(people.data as Profile[]);
+    if (waiting.data) setInvites(waiting.data as Invite[]);
+  }, [toast, profile.shop_id]);
 
   useEffect(() => {
     load();
@@ -74,6 +89,40 @@ function Logins() {
     if (error) return toast(error.message, "alert");
     toast(`${p.full_name || p.email} is now ${ROLE_LABEL[role].toLowerCase()}`);
     load();
+  }
+
+  async function invite(e: React.FormEvent) {
+    e.preventDefault();
+    const address = email.trim().toLowerCase();
+    if (busy) return;
+    if (team?.some((p) => p.email?.toLowerCase() === address)) return toast(`${address} is already on your team`, "alert");
+    if (invites.some((i) => i.email === address)) return toast(`${address} already has an invitation`, "alert");
+    if (DEMO_MODE) {
+      setInvites((l) => [...l, { id: address, email: address, role, created_at: new Date().toISOString() }]);
+      setEmail("");
+      return toast(`${address} invited (demo)`);
+    }
+    setBusy(true);
+    const { error } = await supabase().from("invites").insert({ shop_id: profile.shop_id, email: address, role, invited_by: profile.id });
+    setBusy(false);
+    if (error) return toast(error.code === "23505" ? `${address} has already been invited` : error.message, "alert");
+    setEmail("");
+    toast(`${address} invited as ${ROLE_LABEL[role].toLowerCase()}`);
+    load();
+  }
+
+  async function cancelInvite(i: Invite) {
+    if (!DEMO_MODE) {
+      // only while it is still waiting: they may have joined since this page loaded
+      const { data, error } = await supabase().from("invites").delete().eq("id", i.id).is("accepted_at", null).select("id");
+      if (error) return toast(error.message, "alert");
+      if (!data.length) {
+        toast(`${i.email} has already joined or the invitation is gone`, "alert");
+        return load();
+      }
+    }
+    setInvites((l) => l.filter((x) => x.id !== i.id));
+    toast(`Invitation for ${i.email} cancelled`);
   }
 
   if (!can.team) return <Card><Empty icon="alert" title="Only the super admin can manage the team" /></Card>;
@@ -99,6 +148,24 @@ function Logins() {
                   </div>
                   <button className="btn sm" onClick={() => setRole(p, "staff")}>Approve as staff</button>
                   <button className="btn sm primary" onClick={() => setRole(p, "manager")}>Approve as manager</button>
+                </div>
+              ))}
+            </Card>
+          )}
+          {invites.length > 0 && (
+            <Card className="rise">
+              <div className="card-head">
+                <h2>Invited, not joined yet</h2>
+                <span className="sub">{invites.length}</span>
+              </div>
+              {invites.map((i) => (
+                <div key={i.id} className="row wrap" style={{ padding: "10px 0", borderTop: "1px solid var(--border)" }}>
+                  <div style={{ flex: 1, minWidth: 180, overflowWrap: "anywhere" }}>
+                    <b>{i.email}</b>
+                    <div className="small muted">Invited {fmtDate(i.created_at.slice(0, 10))}</div>
+                  </div>
+                  <Badge tone={TONE[i.role]}>{ROLE_LABEL[i.role]}</Badge>
+                  <button className="btn sm" onClick={() => cancelInvite(i)} aria-label={`Cancel invitation for ${i.email}`}>Cancel</button>
                 </div>
               ))}
             </Card>
@@ -131,12 +198,28 @@ function Logins() {
         </div>
         <div className="grid sticky" style={{ gap: 16 }}>
           <Card className="rise">
-            <h2 style={{ fontSize: 16, marginBottom: 10 }}>Adding someone</h2>
-            <ol className="small" style={{ margin: 0, paddingLeft: 18, lineHeight: 1.8 }}>
-              <li>Send them the PitFlow link.</li>
-              <li>They click <b>Create account</b> and pick their own password.</li>
-              <li>They show up here under <b>Waiting for approval</b>. Choose their role.</li>
-            </ol>
+            <h2 style={{ fontSize: 16, marginBottom: 12 }}>Invite someone</h2>
+            <form onSubmit={invite} className="grid" style={{ gap: 12 }}>
+              <div className="field">
+                <label htmlFor="invite-email">Email</label>
+                <input id="invite-email" className="input" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+              </div>
+              <div className="field">
+                <label htmlFor="invite-role">Role</label>
+                <select id="invite-role" className="input" value={role} onChange={(e) => setInviteRole(e.target.value as Role)}>
+                  {(["staff", "manager", "superadmin"] as Role[]).map((r) => (
+                    <option key={r} value={r}>{ROLE_LABEL[r]}</option>
+                  ))}
+                </select>
+              </div>
+              <button className="btn primary" disabled={busy}>
+                <Icon name="plus" size={15} /> {busy ? "Inviting…" : "Invite"}
+              </button>
+            </form>
+            <p className="small muted" style={{ margin: "12px 0 0", lineHeight: 1.6 }}>
+              PitFlow doesn&apos;t send an email. Send them the link and ask them to create an account with the address you invited.
+            </p>
+            <CopyLink />
           </Card>
           <Card className="rise">
             <h2 style={{ fontSize: 16, marginBottom: 6 }}>What each role can do</h2>
